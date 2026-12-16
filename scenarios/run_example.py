@@ -15,10 +15,13 @@ def main():
     sim.boundary.physics_config.potential_value = 0.0
     sim.boundary.physics_config.hard_boundary_condition = True
 
+    pinn.network_config.architecture_type = "modresnet"
     pinn.network_config.hidden_layers = 5
     pinn.network_config.hidden_neurons = 128
-    pinn.network_config.activation_function = nn.Tanh()
-    pinn.network_config.fourier_features = False
+    pinn.network_config.activation_function = nn.SiLU()
+    pinn.network_config.fourier_features = True
+    pinn.network_config.fourier_mode = "tensor_product"
+    pinn.network_config.fourier_harmonics = 3
 
     pinn.visualization_config.b_mag_unit = "mTesla"
     pinn.visualization_config.b_mag_vmin = 0.0
@@ -81,6 +84,7 @@ def main():
     pinn.training_config.number_of_adam_epochs = 5000
     pinn.training_config.adam_learning_rate = 1e-3
     pinn.training_config.adam_eta_min = 1e-6
+    pinn.training_config.lr_scheduler_type = "cosine"
     pinn.training_config.enable_lbfgs_refinement = True
     pinn.training_config.lbfgs_max_iter = 300
     pinn.sampler_config.dynamic_resampling = True

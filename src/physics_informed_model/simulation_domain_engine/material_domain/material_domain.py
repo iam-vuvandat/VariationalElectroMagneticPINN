@@ -32,6 +32,7 @@ class MaterialDomain:
             coercive=[0.0, 0.0],
             current=0.0,
             bh_curve_data=None,
+            bh_interpolation="cubic_spline",
             is_nonlinear=False
         )
 
@@ -51,6 +52,10 @@ class MaterialDomain:
         self.bh_b_tensor: Optional[torch.Tensor] = None
         self.bh_h_tensor: Optional[torch.Tensor] = None
         self.bh_w_tensor: Optional[torch.Tensor] = None
+        self.bh_c0_tensor: Optional[torch.Tensor] = None
+        self.bh_c1_tensor: Optional[torch.Tensor] = None
+        self.bh_c2_tensor: Optional[torch.Tensor] = None
+        self.bh_c3_tensor: Optional[torch.Tensor] = None
 
         self.precomputed_edge_starts: Optional[torch.Tensor] = None
         self.precomputed_edge_vecs: Optional[torch.Tensor] = None

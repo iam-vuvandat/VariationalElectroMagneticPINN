@@ -10,6 +10,7 @@ from electro_magnetic_pinn_engine.build_system import _build_system
 from electro_magnetic_pinn_engine.evaluate_fields import evaluate_fields
 from electro_magnetic_pinn_engine.plot_fields import plot_fields
 from electro_magnetic_pinn_engine.execute_training_process import execute_training_process
+from electro_magnetic_pinn_engine.compute_maxwell_stress_force import compute_maxwell_stress_force
 
 from checkpoint_engine.save_checkpoint import save_checkpoint
 from checkpoint_engine.load_checkpoint import load_checkpoint
@@ -18,10 +19,13 @@ from checkpoint_engine.load_checkpoint import load_checkpoint
 class ElectroMagneticPINN:
     def __init__(self):
         self.network_config = SimpleNamespace(
+            architecture_type="modresnet",
             hidden_layers=5,
             hidden_neurons=128,
-            activation_function=nn.Tanh(),
-            fourier_features=False,
+            activation_function=nn.SiLU(),
+            fourier_features=True,
+            fourier_mode="tensor_product",
+            fourier_harmonics=3,
             fourier_sigma=1.0,
             fourier_mapping_size=128
         )
@@ -34,6 +38,7 @@ class ElectroMagneticPINN:
         self.training_config = SimpleNamespace(
             adam_learning_rate=1e-3,
             adam_eta_min=1e-6,
+            lr_scheduler_type="cosine",
             number_of_adam_epochs=3000,
             enable_lbfgs_refinement=True,
             lbfgs_max_iter=300,
@@ -131,6 +136,9 @@ class ElectroMagneticPINN:
 
     def evaluate_fields(self, points_tensor, return_numpy=False):
         return evaluate_fields(self, points_tensor, return_numpy=return_numpy)
+
+    def compute_electromagnetic_force(self, segments, points_per_segment=200):
+        return compute_maxwell_stress_force(self, segments=segments, points_per_segment=points_per_segment)
 
     def plot_fields(self, resolution=180, save_path=None, show=False, figsize=(12, 10)):
         return plot_fields(self, resolution=resolution, save_path=save_path, show=show, figsize=figsize)

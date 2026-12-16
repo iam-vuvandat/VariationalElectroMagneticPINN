@@ -23,9 +23,14 @@ class VariationalPINNArchitecture(nn.Module):
         self.network_config = self.electro_magnetic_pinn.network_config
 
         if getattr(self.network_config, 'fourier_features', False):
-            actual_input_dim = self.network_config.fourier_mapping_size * 2
-            B_mat = torch.randn((self.network_config.fourier_mapping_size, self.input_dim)) * self.network_config.fourier_sigma
-            self.register_buffer('B_matrix', B_mat)
+            f_mode = str(getattr(self.network_config, 'fourier_mode', 'tensor_product')).lower()
+            if f_mode == 'tensor_product':
+                harmonics = int(getattr(self.network_config, 'fourier_harmonics', 3))
+                actual_input_dim = (2 * harmonics + 1) ** 2
+            else:
+                actual_input_dim = self.network_config.fourier_mapping_size * 2
+                B_mat = torch.randn((self.network_config.fourier_mapping_size, self.input_dim)) * self.network_config.fourier_sigma
+                self.register_buffer('B_matrix', B_mat)
         else:
             actual_input_dim = self.input_dim
 

@@ -47,11 +47,19 @@ def train_adam(
         param_group['lr'] = base_lr
 
     total_iters = max(int(epochs), 1)
-    scheduler_adam = optim.lr_scheduler.CosineAnnealingLR(
-        training_manager_instance.optimizer_adam,
-        T_max=total_iters,
-        eta_min=eta_min
-    )
+    sched_type = str(getattr(t_cfg, 'lr_scheduler_type', 'cosine')).lower()
+    if sched_type == 'exponential' and base_lr > 0.0 and eta_min > 0.0:
+        gamma = (eta_min / base_lr) ** (1.0 / float(total_iters))
+        scheduler_adam = optim.lr_scheduler.ExponentialLR(
+            training_manager_instance.optimizer_adam,
+            gamma=gamma
+        )
+    else:
+        scheduler_adam = optim.lr_scheduler.CosineAnnealingLR(
+            training_manager_instance.optimizer_adam,
+            T_max=total_iters,
+            eta_min=eta_min
+        )
 
     window_raw_grad_max = 0.0
     window_clip_hits = 0

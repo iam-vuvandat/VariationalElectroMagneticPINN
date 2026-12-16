@@ -67,10 +67,13 @@ def main():
     sim_domain.boundary.training_config.number_of_boundary_points = 2000
     sim_domain.boundary.training_config.boundary_loss_weight = 1.0
 
+    pinn_model.network_config.architecture_type = "modresnet"
     pinn_model.network_config.hidden_layers = 5
     pinn_model.network_config.hidden_neurons = 128
-    pinn_model.network_config.activation_function = nn.Tanh()
-    pinn_model.network_config.fourier_features = False
+    pinn_model.network_config.activation_function = nn.SiLU()
+    pinn_model.network_config.fourier_features = True
+    pinn_model.network_config.fourier_mode = "tensor_product"
+    pinn_model.network_config.fourier_harmonics = 3
 
     pinn_model.sampler_config.dynamic_resampling = True
     pinn_model.sampler_config.resample_interval = 500

@@ -33,6 +33,14 @@ def _move_domain_geometry_to_device(sim_domain, device):
             domain.bh_h_tensor = domain.bh_h_tensor.to(device)
         if getattr(domain, "bh_w_tensor", None) is not None:
             domain.bh_w_tensor = domain.bh_w_tensor.to(device)
+        if getattr(domain, "bh_c0_tensor", None) is not None:
+            domain.bh_c0_tensor = domain.bh_c0_tensor.to(device)
+        if getattr(domain, "bh_c1_tensor", None) is not None:
+            domain.bh_c1_tensor = domain.bh_c1_tensor.to(device)
+        if getattr(domain, "bh_c2_tensor", None) is not None:
+            domain.bh_c2_tensor = domain.bh_c2_tensor.to(device)
+        if getattr(domain, "bh_c3_tensor", None) is not None:
+            domain.bh_c3_tensor = domain.bh_c3_tensor.to(device)
 
 
 def _build_system(pinn_instance):

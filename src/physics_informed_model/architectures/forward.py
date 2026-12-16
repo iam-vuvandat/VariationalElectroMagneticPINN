@@ -27,18 +27,51 @@ def _compute_hard_dirichlet_ansatz(sim_domain, xy, raw_output):
     return pot_val_star + envelope * raw_output
 
 
+def _compute_tensor_product_fourier_encoding(sim_domain, xy_normalized, harmonics):
+    x_min, x_max = sim_domain.x_boundaries_tuple
+    y_min, y_max = sim_domain.y_boundaries_tuple
+    l0 = max(sim_domain.L0, 1e-12)
+    lambda_x = max((x_max - x_min) / l0, 1e-12)
+    lambda_y = max((y_max - y_min) / l0, 1e-12)
+
+    x_bar = xy_normalized[:, 0:1]
+    y_bar = xy_normalized[:, 1:2]
+
+    ones = torch.ones_like(x_bar)
+    phi_x_list = [ones]
+    phi_y_list = [ones]
+
+    for j in range(1, harmonics + 1):
+        arg_x = (TWO_PI * float(j) * x_bar) / lambda_x
+        arg_y = (TWO_PI * float(j) * y_bar) / lambda_y
+        phi_x_list.append(torch.cos(arg_x))
+        phi_x_list.append(torch.sin(arg_x))
+        phi_y_list.append(torch.cos(arg_y))
+        phi_y_list.append(torch.sin(arg_y))
+
+    phi_x = torch.cat(phi_x_list, dim=-1)
+    phi_y = torch.cat(phi_y_list, dim=-1)
+    outer_prod = phi_x.unsqueeze(2) * phi_y.unsqueeze(1)
+    return outer_prod.reshape(xy_normalized.shape[0], -1)
+
+
 def forward(self, xy):
     sim_domain = self.electro_magnetic_pinn.simulation_domain_engine_instance
     xy_normalized = xy / sim_domain.L0
     config = self.network_config
 
     if getattr(config, 'fourier_features', False):
-        B_matrix = getattr(self, 'B_matrix', None)
-        if B_matrix is not None:
-            projected = (TWO_PI * xy_normalized) @ B_matrix.T
-            x_input = torch.cat([torch.sin(projected), torch.cos(projected)], dim=-1)
+        f_mode = str(getattr(config, 'fourier_mode', 'tensor_product')).lower()
+        if f_mode == 'tensor_product':
+            harmonics = int(getattr(config, 'fourier_harmonics', 3))
+            x_input = _compute_tensor_product_fourier_encoding(sim_domain, xy_normalized, harmonics)
         else:
-            x_input = xy_normalized
+            B_matrix = getattr(self, 'B_matrix', None)
+            if B_matrix is not None:
+                projected = (TWO_PI * xy_normalized) @ B_matrix.T
+                x_input = torch.cat([torch.sin(projected), torch.cos(projected)], dim=-1)
+            else:
+                x_input = xy_normalized
     else:
         x_input = xy_normalized
 
