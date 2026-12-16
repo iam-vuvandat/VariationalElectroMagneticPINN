@@ -1,88 +1,222 @@
+import os
+os.environ["PYTORCH_CUDA_ALLOC_CONF"] = "expandable_segments:True"
+
 import sys
+import zipfile
 from pathlib import Path
+import matplotlib.pyplot as plt
 import torch
+import torch.nn as nn
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src" / "physics_informed_model"))
+torch.set_float32_matmul_precision("high")
 
-from electro_magnetic_pinn import ElectroMagneticPINN
+re_train_pinn = True
+
+current_directory = os.path.dirname(os.path.abspath(__file__))
+parent_directory = os.path.abspath(os.path.join(current_directory, ".."))
+pinn_module_path = os.path.join(parent_directory, "src", "physics_informed_model")
+
+if parent_directory not in sys.path:
+    sys.path.insert(0, parent_directory)
+if pinn_module_path not in sys.path:
+    sys.path.insert(0, pinn_module_path)
+
+from src.physics_informed_model.electro_magnetic_pinn import ElectroMagneticPINN
+from src.physics_informed_model.checkpoint_engine.save_checkpoint import resolve_checkpoint_filepath
+
+plt.rcParams.update({
+    "font.family": "serif",
+    "font.serif": ["Times New Roman", "DejaVu Serif", "Liberation Serif"],
+    "mathtext.fontset": "stix",
+    "axes.labelsize": 11,
+    "axes.titlesize": 12,
+    "xtick.labelsize": 9.5,
+    "ytick.labelsize": 9.5
+})
 
 
 def main():
-    pinn = ElectroMagneticPINN()
-    sim = pinn.simulation_domain_engine_instance
+    output_dir = Path(parent_directory) / "figure_variational_xpinn_simulation"
+    output_dir.mkdir(parents=True, exist_ok=True)
+    checkpoint_name = "toymodel1_variational_xpinn"
 
-    sim.physics_config.auto_scale = True
-    sim.boundary.physics_config.potential_value = 0.0
-    sim.boundary.physics_config.hard_boundary_condition = True
+    yoke_outline = [[-0.06, -0.03], [0.06, -0.03], [0.06, 0.0], [-0.06, 0.0]]
+    magnet_left_outline = [[-0.05, 0.0], [-0.005, 0.0], [-0.005, 0.018], [-0.05, 0.018]]
+    magnet_right_outline = [[0.005, 0.0], [0.05, 0.0], [0.05, 0.018], [0.005, 0.018]]
 
-    core_outline = [
-        [-0.02, -0.02],
-        [0.02, -0.02],
-        [0.02, 0.02],
-        [-0.02, 0.02]
-    ]
-    core_hole = [
-        [-0.01, -0.01],
-        [0.01, -0.01],
-        [0.01, 0.01],
-        [-0.01, 0.01]
-    ]
-    core = sim.create_material_domain(
-        domain_name="iron_core",
-        material_name="steel_1008",
-        outline=core_outline,
-        holes=[core_hole]
+    magnet_left_coercive_dir = (0, 1)
+    magnet_right_coercive_dir = (0, -1)
+
+    magnet_material_name = "NdFe30"
+    yoke_material_name = "steel_1008"
+
+    print("[1/4] VARIATIONAL XPINN MODEL & GEOMETRY SETUP")
+    pinn_model = ElectroMagneticPINN()
+    sim_domain = pinn_model.simulation_domain_engine_instance
+
+    sim_domain.physics_config.auto_scale = False
+    sim_domain.physics_config.scale_L0 = 0.12
+    sim_domain.physics_config.scale_H0 = 960000.0
+    sim_domain.physics_config.scale_nu0 = 795774.715459
+    sim_domain.physics_config.allow_overlapping_domains = False
+    sim_domain.x_boundaries_tuple = (-0.12, 0.12)
+    sim_domain.y_boundaries_tuple = (-0.12, 0.12)
+
+    sim_domain.boundary.physics_config.potential_value = 0.0
+    sim_domain.boundary.physics_config.hard_boundary_condition = True
+    sim_domain.boundary.training_config.number_of_boundary_points = 2000
+    sim_domain.boundary.training_config.boundary_loss_weight = 1.0
+
+    pinn_model.sampler_config.dynamic_resampling = True
+    pinn_model.sampler_config.resample_interval = 500
+
+    pinn_model.visualization_config.active = True
+    pinn_model.visualization_config.display_colab_frames = True
+    pinn_model.visualization_config.update_interval = 1000
+    pinn_model.visualization_config.resolution = 120
+    pinn_model.visualization_config.az_scale = "linear"
+    pinn_model.visualization_config.az_vmin = None
+    pinn_model.visualization_config.az_vmax = None
+
+    pinn_model.training_config.number_of_adam_epochs = 15000
+    pinn_model.training_config.adam_learning_rate = 1e-3
+    pinn_model.training_config.adam_eta_min = 1e-5
+    pinn_model.training_config.enable_lbfgs_refinement = True
+    pinn_model.training_config.lbfgs_max_iter = 500
+    pinn_model.training_config.lbfgs_lr = 1.0
+    pinn_model.training_config.energy_convergence_tol = 1e-8
+    pinn_model.training_config.energy_patience = 1000
+    pinn_model.training_config.grad_clip_max_norm = 1.0
+    pinn_model.training_config.max_non_finite_streak = 5
+    pinn_model.training_config.adam_log_interval = 100
+
+    iron_yoke = sim_domain.create_material_domain(
+        domain_name="iron_yoke",
+        material_name=yoke_material_name,
+        outline=yoke_outline
     )
-    core.network_config.fourier_features = False
-    core.training_config.number_of_interior_points = 4000
-    core.training_config.number_of_surface_points = 1000
-    core.training_config.interface_potential_weight = 50.0
+    iron_yoke.physics_config.relative_permeability = 1000.0
+    iron_yoke.physics_config.coercive = [0.0, 0.0]
+    iron_yoke.physics_config.current = 0.0
+    iron_yoke.physics_config.is_nonlinear = True
 
-    coil_left = sim.create_material_domain(
-        domain_name="coil_left",
-        material_name="copper",
-        outline=[
-            [-0.009, -0.008],
-            [-0.003, -0.008],
-            [-0.003, 0.008],
-            [-0.009, 0.008]
-        ]
+    iron_yoke.training_config.energy_weight = 1.0
+    iron_yoke.training_config.interface_weight = 1.0
+    iron_yoke.training_config.interface_potential_weight = 10.0
+    iron_yoke.training_config.sampling_density_multiplier = 1.0
+    iron_yoke.training_config.number_of_interior_points = 4000
+    iron_yoke.training_config.number_of_surface_points = 4000
+
+    iron_yoke.network_config.hidden_layers = 4
+    iron_yoke.network_config.hidden_neurons = 128
+    iron_yoke.network_config.activation_function = nn.Tanh()
+    iron_yoke.network_config.fourier_features = False
+    iron_yoke.build_domain()
+
+    magnet_left = sim_domain.create_material_domain(
+        domain_name="magnet_left",
+        material_name=magnet_material_name,
+        outline=magnet_left_outline,
+        coercive_direction=magnet_left_coercive_dir
     )
-    coil_left.network_config.fourier_features = False
-    coil_left.physics_config.current = 1500.0
-    coil_left.training_config.number_of_interior_points = 1500
-    coil_left.training_config.number_of_surface_points = 600
-    coil_left.training_config.interface_potential_weight = 50.0
+    magnet_left.physics_config.is_nonlinear = False
+    magnet_left.training_config.energy_weight = 1.0
+    magnet_left.training_config.interface_weight = 1.0
+    magnet_left.training_config.interface_potential_weight = 10.0
+    magnet_left.training_config.sampling_density_multiplier = 1.0
+    magnet_left.training_config.number_of_interior_points = 1500
+    magnet_left.training_config.number_of_surface_points = 3000
+    magnet_left.network_config.hidden_layers = 4
+    magnet_left.network_config.hidden_neurons = 64
+    magnet_left.network_config.activation_function = nn.Tanh()
+    magnet_left.network_config.fourier_features = False
+    magnet_left.build_domain()
 
-    coil_right = sim.create_material_domain(
-        domain_name="coil_right",
-        material_name="copper",
-        outline=[
-            [0.003, -0.008],
-            [0.009, -0.008],
-            [0.009, 0.008],
-            [0.003, 0.008]
-        ]
+    magnet_right = sim_domain.create_material_domain(
+        domain_name="magnet_right",
+        material_name=magnet_material_name,
+        outline=magnet_right_outline,
+        coercive_direction=magnet_right_coercive_dir
     )
-    coil_right.network_config.fourier_features = False
-    coil_right.physics_config.current = -1500.0
-    coil_right.training_config.number_of_interior_points = 1500
-    coil_right.training_config.number_of_surface_points = 600
-    coil_right.training_config.interface_potential_weight = 50.0
+    magnet_right.physics_config.is_nonlinear = False
+    magnet_right.training_config.energy_weight = 1.0
+    magnet_right.training_config.interface_weight = 1.0
+    magnet_right.training_config.interface_potential_weight = 10.0
+    magnet_right.training_config.sampling_density_multiplier = 1.0
+    magnet_right.training_config.number_of_interior_points = 1500
+    magnet_right.training_config.number_of_surface_points = 3000
+    magnet_right.network_config.hidden_layers = 4
+    magnet_right.network_config.hidden_neurons = 64
+    magnet_right.network_config.activation_function = nn.Tanh()
+    magnet_right.network_config.fourier_features = False
+    magnet_right.build_domain()
 
-    bg = sim.build_background_domain()
-    bg.network_config.fourier_features = False
-    bg.training_config.number_of_interior_points = 6000
+    bg_domain = sim_domain.build_background_domain(domain_name="background")
+    bg_domain.training_config.energy_weight = 1.0
+    bg_domain.training_config.interface_weight = 1.0
+    bg_domain.training_config.interface_potential_weight = 10.0
+    bg_domain.training_config.sampling_density_multiplier = 1.0
+    bg_domain.training_config.number_of_interior_points = 10000
+    bg_domain.training_config.number_of_surface_points = 0
 
-    pinn.training_config.number_of_adam_epochs = 3000
-    pinn.training_config.adam_learning_rate = 1e-3
-    pinn.training_config.adam_eta_min = 1e-6
-    pinn.sampler_config.dynamic_resampling = True
-    pinn.sampler_config.resample_interval = 200
+    bg_domain.network_config.hidden_layers = 4
+    bg_domain.network_config.hidden_neurons = 256
+    bg_domain.network_config.activation_function = nn.Tanh()
+    bg_domain.network_config.fourier_features = False
 
-    pinn.execute_training_process()
-    pinn.save_checkpoint("variational_pinn_checkpoint.pkl")
-    pinn.plot_fields(resolution=180, save_path="variational_fields.png", show=False)
+    pinn_model.update_electromagnetic_pinn()
+
+    print("\n[2/4] VERIFYING GEOMETRY & COLLOCATION SAMPLING")
+    sim_domain.display(resolution=180)
+    pinn_model.display_training_points_count()
+    pinn_model.visualize_collocation_sampling(
+        save_path=str(output_dir / "collocation_points_variational_xpinn.png"),
+        show=True
+    )
+
+    print("\n[3/4] EXECUTING VARIATIONAL XPINN TRAINING / CHECKPOINT LOADING")
+    if re_train_pinn:
+        print("[*] re_train_pinn = True: Training Variational XPINN model...")
+        pinn_model.execute_training_process()
+        print(f"[*] Saving PINN checkpoint: '{checkpoint_name}'...")
+        pinn_model.save_checkpoint(checkpoint_name)
+    else:
+        print(f"[*] re_train_pinn = False: Loading existing PINN checkpoint '{checkpoint_name}'...")
+        pinn_model.load_checkpoint(checkpoint_name)
+
+    print("\n[4/4] PLOTTING FIELDS")
+    save_fig_path = output_dir / "variational_xpinn_fields.png"
+    pinn_model.plot_fields(resolution=200, save_path=str(save_fig_path), show=True)
+    print(f"[*] Saved field solution plot to: {save_fig_path}")
+
+    if "google.colab" in sys.modules:
+        zip_path = Path(parent_directory) / f"{checkpoint_name}_results.zip"
+        checkpoint_path = resolve_checkpoint_filepath(checkpoint_name)
+        if not checkpoint_path.exists() and Path(f"{checkpoint_path}.pkl").exists():
+            checkpoint_path = Path(f"{checkpoint_path}.pkl")
+
+        vis_dir = Path(pinn_model.visualization_config.output_directory)
+        if not vis_dir.is_absolute() and not vis_dir.exists():
+            alt_vis_dir = Path(parent_directory) / vis_dir
+            if alt_vis_dir.exists():
+                vis_dir = alt_vis_dir
+
+        print(f"[*] Google Colab environment detected. Archiving all results to: {zip_path}...")
+        with zipfile.ZipFile(zip_path, "w", zipfile.ZIP_DEFLATED) as zf:
+            if checkpoint_path.exists():
+                zf.write(checkpoint_path, arcname=f"checkpoints/{checkpoint_path.name}")
+            if output_dir.exists():
+                for file_item in output_dir.rglob("*"):
+                    if file_item.is_file():
+                        zf.write(file_item, arcname=f"{output_dir.name}/{file_item.relative_to(output_dir)}")
+            if vis_dir.exists():
+                for file_item in vis_dir.rglob("*"):
+                    if file_item.is_file():
+                        zf.write(file_item, arcname=f"{vis_dir.name}/{file_item.relative_to(vis_dir)}")
+
+        print(f"[*] Preparing download: {zip_path}...")
+        from google.colab import files
+        files.download(str(zip_path))
 
 
 if __name__ == "__main__":
