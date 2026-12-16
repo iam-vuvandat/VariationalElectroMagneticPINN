@@ -13,6 +13,33 @@ ANSYS_FEM_HEX_COLORS = [
 ]
 
 
+def _evaluate_domain_mu_r_for_plot(pinn_instance, sim_domain, domain, pts_sub, b_mag_sub, device):
+    if not getattr(domain.physics_config, 'is_nonlinear', False):
+        mu_val = float(getattr(domain.physics_config, 'relative_permeability', 1.0))
+        return torch.full((pts_sub.shape[0],), mu_val, dtype=torch.float32, device=device)
+
+    t_cfg = getattr(pinn_instance, 'training_config', None)
+    arch = getattr(pinn_instance, 'pinn_architecture_instance', None)
+    use_fpi_net = (
+        getattr(domain, 'domain_name', '') != 'background'
+        and bool(getattr(t_cfg, 'enable_nonlinear_adaptation_stage', True))
+        and arch is not None
+        and hasattr(arch, 'nu_networks')
+    )
+    if use_fpi_net:
+        net_key = f'domain_{domain.domain_id}'
+        if net_key in arch.nu_networks:
+            with torch.no_grad():
+                nu_star_net = arch.forward_nu_network(net_key, pts_sub)
+                nu_phys = (nu_star_net * sim_domain.nu0).to(device)
+            return (VACUUM_RELUCTIVITY / torch.clamp(nu_phys, min=1e-6)).view(-1)
+
+    nu_phys = domain.evaluate_reluctivity(
+        pts_sub, B_magnitude_tensor=b_mag_sub, is_nonlinear=True
+    ).to(device)
+    return (VACUUM_RELUCTIVITY / torch.clamp(nu_phys, min=1e-6)).view(-1)
+
+
 def plot_fields(pinn_instance, resolution=180, save_path=None, show=False, figsize=(12, 10)):
     sim_domain = pinn_instance.simulation_domain_engine_instance
     vis_cfg = pinn_instance.visualization_config
@@ -56,15 +83,14 @@ def plot_fields(pinn_instance, resolution=180, save_path=None, show=False, figsi
             d_id = domain.domain_id
             mask = (mat_ids == float(d_id))
             if mask.any():
-                if getattr(domain.physics_config, 'is_nonlinear', False):
-                    nu_phys = domain.evaluate_reluctivity(
-                        eval_pts[mask], B_magnitude_tensor=B_mag_pts[mask], is_nonlinear=True
-                    )
-                    mu_r_vals = (VACUUM_RELUCTIVITY / torch.clamp(nu_phys, min=1e-6)).view(-1)
-                    mu_r_tensor[mask] = mu_r_vals
-                else:
-                    mu_val = float(getattr(domain.physics_config, 'relative_permeability', 1.0))
-                    mu_r_tensor[mask] = mu_val
+                mu_r_tensor[mask] = _evaluate_domain_mu_r_for_plot(
+                    pinn_instance=pinn_instance,
+                    sim_domain=sim_domain,
+                    domain=domain,
+                    pts_sub=eval_pts[mask],
+                    b_mag_sub=B_mag_pts[mask],
+                    device=device
+                )
 
     mu_r_grid = mu_r_tensor.detach().cpu().numpy().reshape(resolution, resolution)
 

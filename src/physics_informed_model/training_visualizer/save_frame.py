@@ -14,6 +14,26 @@ ANSYS_FEM_HEX_COLORS = [
 ]
 
 
+def _evaluate_domain_reluctivity_for_plot(pinn_instance, model, sim_domain, domain, sub_pts, sub_B_mag, computation_device):
+    t_cfg = getattr(pinn_instance, 'training_config', None)
+    use_fpi_net = (
+        bool(getattr(domain.physics_config, 'is_nonlinear', False))
+        and getattr(domain, 'domain_name', '') != 'background'
+        and bool(getattr(t_cfg, 'enable_nonlinear_adaptation_stage', True))
+        and hasattr(model, 'nu_networks')
+    )
+    if use_fpi_net:
+        net_key = f'domain_{domain.domain_id}'
+        if net_key in model.nu_networks:
+            nu_star_net = model.forward_nu_network(net_key, sub_pts)
+            return (nu_star_net * sim_domain.nu0).to(computation_device)
+
+    if getattr(domain.physics_config, 'is_nonlinear', False):
+        return domain.evaluate_reluctivity(sub_pts, B_magnitude_tensor=sub_B_mag, is_nonlinear=True).to(computation_device)
+
+    return domain.evaluate_reluctivity(sub_pts, is_nonlinear=False).to(computation_device)
+
+
 def save_frame(visualizer_instance, epoch, loss_value, domains_data, loss_breakdown=None):
     tm = getattr(visualizer_instance.electro_magnetic_pinn, 'training_manager_instance', None)
     if loss_breakdown is None and tm is not None:
@@ -24,10 +44,11 @@ def save_frame(visualizer_instance, epoch, loss_value, domains_data, loss_breakd
     if not visualizer_instance.epoch_history or visualizer_instance.epoch_history[-1] != int(epoch):
         visualizer_instance.record_history(epoch, loss_value, loss_breakdown=loss_breakdown)
 
-    model = visualizer_instance.electro_magnetic_pinn.pinn_architecture_instance
-    energy_evaluator = visualizer_instance.electro_magnetic_pinn.variational_energy_loss_instance
-    sim_domain = visualizer_instance.electro_magnetic_pinn.simulation_domain_engine_instance
-    vis_cfg = visualizer_instance.electro_magnetic_pinn.visualization_config
+    pinn_instance = visualizer_instance.electro_magnetic_pinn
+    model = pinn_instance.pinn_architecture_instance
+    energy_evaluator = pinn_instance.variational_energy_loss_instance
+    sim_domain = pinn_instance.simulation_domain_engine_instance
+    vis_cfg = pinn_instance.visualization_config
 
     model.eval()
     computation_device = next(model.parameters()).device
@@ -62,10 +83,15 @@ def save_frame(visualizer_instance, epoch, loss_value, domains_data, loss_breakd
                 sub_grad = grad_star[mask_flat]
                 sub_B_mag = B_mag_all[mask_flat]
 
-                if getattr(domain.physics_config, 'is_nonlinear', False):
-                    nu_dom = domain.evaluate_reluctivity(sub_pts, B_magnitude_tensor=sub_B_mag, is_nonlinear=True).to(computation_device)
-                else:
-                    nu_dom = domain.evaluate_reluctivity(sub_pts, is_nonlinear=False).to(computation_device)
+                nu_dom = _evaluate_domain_reluctivity_for_plot(
+                    pinn_instance=pinn_instance,
+                    model=model,
+                    sim_domain=sim_domain,
+                    domain=domain,
+                    sub_pts=sub_pts,
+                    sub_B_mag=sub_B_mag,
+                    computation_device=computation_device
+                )
 
                 hx_dom, hy_dom = domain.evaluate_magnetization_vector(sub_pts)
                 hx_dom, hy_dom = hx_dom.to(computation_device), hy_dom.to(computation_device)
