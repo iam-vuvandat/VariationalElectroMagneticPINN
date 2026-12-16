@@ -34,6 +34,30 @@ class VariationalEnergyLoss:
     def E0(self):
         return self.H0 * self.B0
 
+    def _resolve_fpi_reluctivity(self, xy, domain):
+        pinn = self.electro_magnetic_pinn
+        if pinn is None:
+            return None
+
+        t_cfg = getattr(pinn, 'training_config', None)
+        if not bool(getattr(t_cfg, 'enable_nonlinear_adaptation_stage', True)):
+            return None
+
+        if not bool(getattr(domain.physics_config, 'is_nonlinear', False)):
+            return None
+        if getattr(domain, 'domain_name', '') == 'background':
+            return None
+
+        arch = getattr(pinn, 'pinn_architecture_instance', None)
+        if arch is None or not hasattr(arch, 'nu_networks'):
+            return None
+
+        net_key = f'domain_{domain.domain_id}'
+        if net_key not in arch.nu_networks:
+            return None
+
+        return arch.forward_nu_network(net_key, xy)
+
     def compute_pointwise_energy_terms(self, xy, A_z_star, domain, J_z, H_cx, H_cy):
         grad_Az = torch.autograd.grad(
             outputs=A_z_star,
@@ -44,10 +68,15 @@ class VariationalEnergyLoss:
 
         Bx_star = grad_Az[:, 1:2] * self.L0
         By_star = -grad_Az[:, 0:1] * self.L0
-        B_mag_phys = torch.sqrt(Bx_star ** 2 + By_star ** 2 + 1e-16) * self.B0
+        B_sq_star = Bx_star ** 2 + By_star ** 2
 
-        w_mag_phys = domain.evaluate_coenergy_density(xy, B_magnitude_tensor=B_mag_phys)
-        w_mag_star = w_mag_phys / self.E0
+        nu_star_net = self._resolve_fpi_reluctivity(xy, domain)
+        if nu_star_net is not None:
+            w_mag_star = 0.5 * nu_star_net * B_sq_star
+        else:
+            B_mag_phys = torch.sqrt(B_sq_star + 1e-16) * self.B0
+            w_mag_phys = domain.evaluate_coenergy_density(xy, B_magnitude_tensor=B_mag_phys)
+            w_mag_star = w_mag_phys / self.E0
 
         H_cx_star = H_cx / self.H0
         H_cy_star = H_cy / self.H0

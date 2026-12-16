@@ -5,6 +5,7 @@ from pathlib import Path
 import torch
 
 from simulation_domain_engine.material_domain.material_domain import MaterialDomain
+from training_engine.fpi_convergence_tracker import FPIConvergenceTracker
 
 
 class _DeviceUnpickler(pickle.Unpickler):
@@ -65,6 +66,7 @@ def _restore_domains_from_specs(sim, domains_specs):
         _copy_namespace(spec.get("geometry_config"), dom.geometry_config)
         _copy_namespace(spec.get("physics_config"), dom.physics_config)
         _copy_namespace(spec.get("training_config"), dom.training_config)
+        _copy_namespace(spec.get("nu_network_config"), dom.nu_network_config)
         dom.build_domain()
         sim.add_material_domain(dom)
         if spec.get("domain_id") is not None:
@@ -154,6 +156,13 @@ def load_checkpoint(pinn_instance, filepath=None):
         pinn_instance.pinn_architecture_instance.load_state_dict(
             checkpoint_data["model_state_dict"]
         )
+
+    pinn_instance.current_fpi_step = checkpoint_data.get("current_fpi_step", 0)
+    tracker_state = checkpoint_data.get("fpi_tracker_state_dict")
+    if tracker_state is not None:
+        if getattr(pinn_instance, "fpi_tracker_instance", None) is None:
+            pinn_instance.fpi_tracker_instance = FPIConvergenceTracker(pinn_instance)
+        pinn_instance.fpi_tracker_instance.load_state_dict(tracker_state)
 
     tm = pinn_instance.training_manager_instance
     if tm:

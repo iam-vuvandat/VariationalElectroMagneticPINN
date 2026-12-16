@@ -1,0 +1,355 @@
+================================================================================
+
+TÀI LIỆU MÔ TẢ CƠ CHẾ XỬ LÝ PHI TUYẾN BẰNG FIXED-POINT ITERATION (FPI)
+
+TRONG MÃ NGUỒN ELECTROMAGNETICPINN
+
+================================================================================
+
+
+
+1. TỔNG QUAN KIẾN TRÚC VÀ Ý TƯỞNG CỐT LÕI
+
+--------------------------------------------------------------------------------
+
+Để giải bài toán từ trường tĩnh 2D phi tuyến (trong đó độ từ trở $\nu$ phụ thuộc 
+
+vào độ lớn cảm ứng từ $|\mathbf{B}|$ thông qua đường cong $B\text{-}H$), hệ thống 
+
+tách bài toán phi tuyến thành một chuỗi các bài toán tuyến tính hóa lặp 
+
+(Fixed-Point Iteration - FPI) kết hợp với mạng nơ-ron phụ trợ dự đoán độ từ trở:
+
+
+
+- Mạng chính (`self.networks`): Dự đoán thế véc-tơ từ không thứ nguyên $A_z^*(x, y)$ 
+
+  cho từng miền vật liệu (XPINN).
+
+- Mạng phụ trợ từ trở (`self.nu_networks`): Được tạo riêng cho các miền vật liệu 
+
+  phi tuyến (`is_nonlinear = True`, trừ miền `background`), dùng để biểu diễn trường 
+
+  độ từ trở không thứ nguyên trơn theo không gian $\nu^*(x, y) = \nu(x, y) / \nu_0$.
+
+
+
+Tại mỗi giai đoạn giải phương trình đạo hàm riêng (PDE) và điều kiện biên tiếp xúc 
+
+(Interface), trọng số của mạng `nu_networks` được đóng băng (`requires_grad_(False)`), 
+
+giúp phương trình Maxwell trở thành tuyến tính theo $A_z^*$. Sau đó, mạng `nu_networks` 
+
+mới được cập nhật dựa trên nghiệm $\mathbf{B}$ vừa tìm được và đường cong $B\text{-}H$ 
+
+vật lý.
+
+
+
+
+
+2. CẤU HÌNH THAM SỐ FPI (`ElectroMagneticPINN.__init__`)
+
+--------------------------------------------------------------------------------
+
+File: `src/physics_informed_model/electro_magnetic_pinn.py`
+
+Các tham số điều khiển quá trình FPI nằm trong `self.training_config`:
+
+
+
+- `enable_linear_warmup_stage` (bool, mặc định `True`): Bật/tắt giai đoạn khởi 
+
+  động tuyến tính (Stage 1A).
+
+- `enable_nonlinear_adaptation_stage` (bool, mặc định `True`): Bật/tắt vòng lặp 
+
+  ngoài FPI phi tuyến (Stage 1B).
+
+- `linear_warmup_epochs_ratio` (float, mặc định `0.3`): Tỷ lệ số epoch dành cho 
+
+  giai đoạn warm-up tuyến tính trên tổng số `number_of_adam_epochs`.
+
+- `fpi_outer_iterations` (int, mặc định `10`): Số vòng lặp ngoài FPI tối đa.
+
+- `fpi_initial_alpha_damping` (float, mặc định `1.0`): Hệ số giảm chấn (under-relaxation) 
+
+  ở vòng lặp FPI đầu tiên (`f_iter == 0`).
+
+- `fpi_alpha_damping` (float, mặc định `0.3`): Hệ số giảm chấn $\alpha \in (0, 1]$ 
+
+  cho các vòng lặp FPI tiếp theo (`f_iter > 0`) nhằm chống dao động phi tuyến.
+
+- `fpi_tolerance` (float, mặc định `1e-5`): Ngưỡng sai số tương đối $L_2$ giữa hai 
+
+  bước FPI liên tiếp để kích hoạt dừng sớm (early stopping).
+
+- `fpi_net_fit_tolerance` (float, mặc định `1e-2`): Ngưỡng sai số khớp mạng của 
+
+  `nu_networks` so với giá trị mục tiêu $\nu_{\text{target}}^*$, đảm bảo mạng phụ 
+
+  trợ đã hội tụ tốt trước khi cho phép dừng sớm FPI.
+
+- `fpi_convergence_metric` (str, mặc định `"mu_r"`): Đại lượng dùng để kiểm tra 
+
+  hội tụ FPI (`"mu_r"`, `"nu_star"`, hoặc `"max_diff"`).
+
+- `enable_fpi_l2_evaluation` (bool, mặc định `True`): Bật theo dõi sai số $L_2$ 
+
+  qua `FPIConvergenceTracker`.
+
+- `fpi_eval_points_per_domain` (int, mặc định `2000`): Số điểm nội suy cố định 
+
+  trong mỗi miền phi tuyến để đánh giá độ hội tụ FPI.
+
+- `pretrain_nu_epochs` (int, mặc định `300`) & `pretrain_nu_lr` (float, mặc định `1e-2`): 
+
+  Số epoch và tốc độ học khi huấn luyện trước mạng `nu_networks` về hằng số ban đầu.
+
+- `fit_nu_epochs` (int, mặc định `250`) & `fit_nu_lr` (float, mặc định `3e-3`): 
+
+  Số epoch và tốc độ học khi khớp mạng `nu_networks` tại mỗi bước FPI.
+
+- `fpi_lr_begin` (`3e-4`) & `fpi_lr_finish` (`1e-5`): Dải learning rate (Cosine 
+
+  Annealing) cho mạng chính `networks` trong mỗi vòng lặp con của FPI.
+
+
+
+
+
+3. KIẾN TRÚC & KHỞI TẠO MẠNG PHỤ TRỢ `nu_networks`
+
+--------------------------------------------------------------------------------
+
+Files:
+
+- `src/physics_informed_model/architectures/xpinn_architecture.py`
+
+- `src/physics_informed_model/architectures/forward_network.py`
+
+- `src/physics_informed_model/simulation_domain_engine/material_domain/material_domain.py`
+
+
+
+Cơ chế hoạt động:
+
+1) Xây dựng mạng: Với mỗi miền có `is_nonlinear == True` (và khác `'background'`), 
+
+   `XPINNArchitecture` khởi tạo một mạng MLP trong `self.nu_networks[net_key]` dựa 
+
+   trên `domain.nu_network_config` (mặc định: 2 lớp ẩn, 32 nơ-ron, hàm kích hoạt 
+
+   `SiLU`, hỗ trợ tùy chọn Fourier Features).
+
+2) Khởi tạo hằng số (`_initialize_nu_network_constant`):
+
+   - Lấy độ từ trở tuyến tính ban đầu $\nu_{\text{init}} = \nu_0 / \mu_{r,\text{init}}$ 
+
+     và chuẩn hóa $\nu_{\text{target}}^* = \nu_{\text{init}} / \nu_0$.
+
+   - Tính giá trị nghịch đảo của hàm `softplus`: 
+
+     $\text{raw} = \ln(\exp(\nu_{\text{target}}^*) - 1)$ (nếu $\nu_{\text{target}}^* < 20$).
+
+   - Khởi tạo trọng số các lớp ẩn với `xavier_normal_` (`gain=0.50`), bias bằng 0, 
+
+     và gán bias của lớp tuyến tính cuối cùng bằng $\text{raw}$.
+
+3) Lan truyền thuận (`forward_nu_network`):
+
+   - Chuẩn hóa tọa độ đầu vào $(x, y) / L_0$.
+
+   - Đảm bảo tính dương chặt chẽ của độ từ trở vật lý bằng biến đổi:
+
+     $$\nu^*(x, y) = \text{softplus}(\text{raw\_nu}) + 10^{-6}$$
+
+
+
+
+
+4. QUY TRÌNH THỰC THI FPI TỪNG BƯỚC (`execute_training_process`)
+
+--------------------------------------------------------------------------------
+
+File: `src/physics_informed_model/electro_magnetic_pinn_engine/execute_training_process.py`
+
+
+
+Toàn bộ chu trình huấn luyện diễn ra qua 3 giai đoạn nối tiếp:
+
+
+
+--- GIAI ĐOẠN 0: PRE-TRAINING MẠNG TỪ TRỞ (`pretrain_nu_networks`) ---
+
+File: `src/physics_informed_model/training_engine/pretrain_nu_networks.py`
+
+- Mục đích: Đưa đầu ra của tất cả các mạng trong `nu_networks` khớp chính xác với 
+
+  độ từ trở tuyến tính ban đầu $\nu_{\text{init}}^*$ trên toàn bộ các điểm collocation 
+
+  bên trong miền trước khi huấn luyện trường điện từ.
+
+- Hàm mất mát khớp (Relative MSE):
+
+  $$\mathcal{L}_{\text{pre}} = \sum_{k} \text{mean}\left( \left( \frac{\nu_{\text{pred}, k}^* - \nu_{\text{target}, k}^*}{\nu_{\text{target}, k}^* + 10^{-6}} \right)^2 \right)$$
+
+
+
+--- GIAI ĐOẠN 1A: LINEAR WARM-UP STAGE (`train_adam`) ---
+
+File: `src/physics_informed_model/training_engine/train_adam.py`
+
+- Mục đích: Tìm nghiệm trường từ ban đầu ổn định trong chế độ tuyến tính trước 
+
+  khi đưa tính phi tuyến của vật liệu sắt từ vào.
+
+- Cơ chế:
+
+  * Khóa toàn bộ tham số của `model.nu_networks` (`requires_grad_(False)`).
+
+  * Huấn luyện `model.networks` trong `epochs_warmup` bước bằng Adam + CosineAnnealingLR 
+
+    với độ từ trở cố định ở giá trị khởi tạo.
+
+
+
+--- GIAI ĐOẠN 1B: VÒNG LẶP NGOÀI FPI PHI TUYẾN (NONLINEAR ADAPTATION STAGE) ---
+
+Lặp từ `f_iter = 0` đến `fpi_outer_iterations - 1`:
+
+
+
+Bước 1: Lưu trạng thái trước cập nhật (`fpi_tracker.snapshot_before_fpi_step`)
+
+- Đánh giá và lưu lại trường $\nu_{\text{prev}}^*$ và $\mu_{r,\text{prev}} = 1 / \nu_{\text{prev}}^*$ 
+
+  tại tập điểm cố định `eval_points` của từng miền phi tuyến.
+
+
+
+Bước 2: Cập nhật và khớp mạng từ trở (`fit_nu_network_step`)
+
+File: `src/physics_informed_model/training_engine/fit_nu_network_step.py`
+
+- Với mỗi miền phi tuyến:
+
+  a) Tính cảm ứng từ hiện tại từ mạng chính $A_z^*$:
+
+     $$B_x^* = L_0 \frac{\partial A_z^*}{\partial y}, \quad B_y^* = -L_0 \frac{\partial A_z^*}{\partial x}$$
+
+     $$|\mathbf{B}|_{\text{phys}} = \sqrt{(B_x^*)^2 + (B_y^*)^2 + 10^{-12}} \cdot B_0$$
+
+  b) Tra cứu độ từ trở vật lý từ đường cong $B\text{-}H$ (`domain.evaluate_reluctivity`):
+
+     * Nội suy tuyến tính từng đoạn (piecewise linear) $H(B)$ từ bảng dữ liệu `bh_curve_data`.
+
+     * Ngoại suy bão hòa khi $B > B_{\max}$: $H_{\text{sat}} = H_{\max} + \nu_0 (B - B_{\max})$.
+
+     * Tính $\nu_{BH,\text{phys}} = H_{\text{eff}} / |\mathbf{B}|$ và chuẩn hóa $\nu_{BH}^* = \nu_{BH,\text{phys}} / \nu_0$.
+
+  c) Áp dụng giảm chấn (Under-relaxation / Damping) với hệ số $\alpha$:
+
+     * Ở bước đầu (`f_iter == 0`), $\alpha = \text{fpi\_initial\_alpha\_damping}$ (thường là `1.0`).
+
+     * Ở các bước sau (`f_iter > 0`), $\alpha = \text{fpi\_alpha\_damping}$ (thường là `0.3`).
+
+     * Công thức cập nhật mục tiêu:
+
+       $$\nu_{\text{target}}^* = (1 - \alpha)\,\nu_{\text{old}}^* + \alpha\,\nu_{BH}^*$$
+
+     * Ghi nhận sai biệt lớn nhất `max_nu_diff` $= \max |\nu_{\text{target}}^* - \nu_{\text{old}}^*|$.
+
+  d) Huấn luyện lại `nu_networks`:
+
+     * Mở khóa gradient cho `nu_networks` (`requires_grad_(True)`).
+
+     * Tối ưu bằng Adam trong `fit_nu_epochs` bước để tối thiểu hóa sai số tương đối 
+
+       bình phương trung bình giữa $\nu_{\text{pred}}^*$ và $\nu_{\text{target}}^*$.
+
+     * Tính sai số khớp mạng `net_rel_l2_nu` và `net_rel_l2_mu`.
+
+
+
+Bước 3: Đánh giá hội tụ FPI & Kiểm tra dừng sớm (`fpi_tracker.evaluate_after_fpi_step`)
+
+File: `src/physics_informed_model/training_engine/fpi_convergence_tracker.py`
+
+- Tính sai số tương đối $L_2$ giữa nghiệm trước và sau bước cập nhật FPI:
+
+  $$\text{FPI\_rel\_L2}(\mu_r) = \frac{\|\mu_{r,\text{curr}} - \mu_{r,\text{prev}}\|_2}{\|\mu_{r,\text{prev}}\|_2 + \epsilon}, \quad
+
+    \text{FPI\_rel\_L2}(\nu^*) = \frac{\|\nu_{\text{curr}}^* - \nu_{\text{prev}}^*\|_2}{\|\nu_{\text{prev}}^*\|_2 + \epsilon}$$
+
+- Điều kiện dừng sớm (khi `f_iter > 0`):
+
+  Nếu `convergence_metric < fpi_tolerance` VÀ `net_fit_ok == True` (mạng `nu_networks` 
+
+  đã khớp mục tiêu dưới ngưỡng `fpi_net_fit_tolerance`), vòng lặp FPI kết thúc sớm.
+
+
+
+Bước 4: Giải lại bài toán trường điện từ tuyến tính hóa (`train_adam`)
+
+- Khóa lại toàn bộ tham số của `model.nu_networks` (`requires_grad_(False)`).
+
+- Huấn luyện mạng chính `model.networks` trong `epochs_per_fpi` bước bằng Adam 
+
+  (`lr` giảm từ `fpi_lr_begin` xuống `fpi_lr_finish`).
+
+- Trong `compute_loss.py`:
+
+  * Tại `MaxwellPDELoss.compute_linear_pde_residual`: Sử dụng trực tiếp $\nu_{\text{star\_net}}$ 
+
+    từ `forward_nu_network` để tính $H_x^* = \nu^* B_x^* - H_{cx}^*$ và $H_y^* = \nu^* B_y^* - H_{cy}^*$.
+
+  * Tại `InterfaceLoss.compute_pointwise_pair_components`: Sử dụng $\nu_{a}^*, \nu_{b}^*$ 
+
+    từ `forward_nu_network` để áp đặt điều kiện liên tục thành phần tiếp tuyến $H_{t,a}^* = H_{t,b}^*$ 
+
+    trên biên tiếp xúc giữa các miền vật liệu.
+
+
+
+--- GIAI ĐOẠN 2: ĐÁNH GIÁ HẬU XỬ LÝ (`evaluate_against_bh_reference`) ---
+
+- Sau khi kết thúc FPI, tính sai số tương đối $L_2$ cuối cùng giữa $\mu_r, \nu^*$ dự 
+
+  đoán bởi `nu_networks` với giá trị tham chiếu trực tiếp từ đường cong $B\text{-}H$ 
+
+  tại nghiệm $A_z^*$ cuối cùng.
+
+
+
+
+
+5. LƯU TRỮ VÀ KHÔI PHỤC TRẠNG THÁI FPI (CHECKPOINTING)
+
+--------------------------------------------------------------------------------
+
+Files:
+
+- `src/physics_informed_model/checkpoint_engine/save_checkpoint.py`
+
+- `src/physics_informed_model/checkpoint_engine/load_checkpoint.py`
+
+
+
+Hệ thống bảo toàn đầy đủ trạng thái FPI khi lưu/tải checkpoint:
+
+- Trọng số của cả `networks` và `nu_networks` thông qua `arch.state_dict()`.
+
+- Cấu hình `nu_network_config` của từng miền trong `domains_specs`.
+
+- Lịch sử hội tụ và điểm đánh giá của `fpi_tracker` thông qua `fpi_tracker_state_dict`.
+
+- Chỉ số bước lặp FPI hiện tại `current_fpi_step`.
+
+================================================================================
+
+```
+
+
+
+Tôi đã lưu toàn bộ phân tích chi tiết cơ chế xử lý FPI của mã nguồn `ElectroMagneticPINN` vào file `fpi_mechanism_documentation.txt`. Bạn có thể tải xuống hoặc tiếp tục bổ sung phần mã nguồn còn thiếu của `VariationalElectroMagneticPINN` khi cần tích hợp.

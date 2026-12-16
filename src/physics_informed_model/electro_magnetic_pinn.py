@@ -47,7 +47,24 @@ class ElectroMagneticPINN:
             energy_patience=500,
             grad_clip_max_norm=1.0,
             max_non_finite_streak=5,
-            adam_log_interval=100
+            adam_log_interval=100,
+            enable_linear_warmup_stage=True,
+            enable_nonlinear_adaptation_stage=True,
+            linear_warmup_epochs_ratio=0.3,
+            fpi_outer_iterations=10,
+            fpi_initial_alpha_damping=1.0,
+            fpi_alpha_damping=0.3,
+            fpi_tolerance=1e-5,
+            fpi_net_fit_tolerance=1e-2,
+            fpi_convergence_metric="mu_r",
+            enable_fpi_l2_evaluation=True,
+            fpi_eval_points_per_domain=2000,
+            pretrain_nu_epochs=300,
+            pretrain_nu_lr=1e-2,
+            fit_nu_epochs=250,
+            fit_nu_lr=3e-3,
+            fpi_lr_begin=3e-4,
+            fpi_lr_finish=1e-5
         )
 
         self.visualization_config = SimpleNamespace(
@@ -103,6 +120,8 @@ class ElectroMagneticPINN:
         self.variational_energy_loss_instance = None
         self.collocation_sampler_instance = None
         self.visualizer_instance = None
+        self.fpi_tracker_instance = None
+        self.current_fpi_step = 0
 
     @property
     def physics_config(self):

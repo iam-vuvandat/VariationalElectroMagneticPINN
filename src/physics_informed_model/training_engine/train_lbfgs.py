@@ -7,8 +7,10 @@ def train_lbfgs(training_manager_instance, domains_data, max_iter=300, lr=1.0):
     model = training_manager_instance.model
     model.train()
 
+    main_params = model.network.parameters() if hasattr(model, 'network') else model.parameters()
+
     optimizer_lbfgs = optim.LBFGS(
-        model.parameters(),
+        main_params,
         lr=float(lr),
         max_iter=int(max_iter),
         history_size=50,

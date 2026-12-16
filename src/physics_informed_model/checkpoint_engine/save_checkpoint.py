@@ -53,6 +53,7 @@ def _serialize_domains_specs(sim):
             "geometry_config": getattr(domain, "geometry_config", None),
             "physics_config": getattr(domain, "physics_config", None),
             "training_config": getattr(domain, "training_config", None),
+            "nu_network_config": getattr(domain, "nu_network_config", None),
         }
         specs.append(spec)
     return specs
@@ -66,17 +67,20 @@ def save_checkpoint(pinn_instance, filepath=None):
     tm = pinn_instance.training_manager_instance
     sim = pinn_instance.simulation_domain_engine_instance
     vis = pinn_instance.visualizer_instance
+    tracker = getattr(pinn_instance, "fpi_tracker_instance", None)
     boundary_obj = getattr(sim, "boundary", None) if sim else None
 
     checkpoint_data = {
-        "checkpoint_format_version": 4,
-        "formulation": "variational_c0_single_network",
+        "checkpoint_format_version": 5,
+        "formulation": "variational_c0_fpi",
         "model_state_dict": arch.state_dict() if arch else None,
         "optimizer_adam_state_dict": (
             tm.optimizer_adam.state_dict() if tm and tm.optimizer_adam else None
         ),
         "completed_adam_epochs": getattr(tm, "completed_adam_epochs", 0) if tm else 0,
         "global_step": getattr(tm, "global_step", 0) if tm else 0,
+        "current_fpi_step": getattr(pinn_instance, "current_fpi_step", 0),
+        "fpi_tracker_state_dict": tracker.state_dict() if tracker is not None else None,
         "network_config": pinn_instance.network_config,
         "sampler_config": pinn_instance.sampler_config,
         "training_config": pinn_instance.training_config,

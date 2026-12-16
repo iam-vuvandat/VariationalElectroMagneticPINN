@@ -1,6 +1,7 @@
 from typing import Tuple, Union, List, Optional, Any
 from types import SimpleNamespace
 import torch
+import torch.nn as nn
 
 from simulation_domain_engine.material_domain.polygon_signed_distance_field import compute_polygon_signed_distance_field
 from simulation_domain_engine.material_domain import assign_material as _assign_material_module
@@ -40,6 +41,16 @@ class MaterialDomain:
             energy_weight=1.0,
             sampling_density_multiplier=1.0,
             number_of_interior_points=2000
+        )
+
+        self.nu_network_config = SimpleNamespace(
+            architecture_type="mlp",
+            hidden_layers=2,
+            hidden_neurons=32,
+            activation_function=nn.SiLU(),
+            fourier_features=False,
+            fourier_sigma=1.0,
+            fourier_mapping_size=32
         )
 
         self.outline_tensor: Optional[torch.Tensor] = None
