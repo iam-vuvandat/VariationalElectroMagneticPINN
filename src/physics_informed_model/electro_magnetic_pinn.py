@@ -1,0 +1,163 @@
+import torch
+import matplotlib
+matplotlib.use('Agg')
+
+from types import SimpleNamespace
+from simulation_domain_engine.simulation_domain import SimulationDomain
+
+from electro_magnetic_pinn_engine.build_system import _build_system
+from electro_magnetic_pinn_engine.evaluate_fields import evaluate_fields
+from electro_magnetic_pinn_engine.plot_fields import plot_fields
+from electro_magnetic_pinn_engine.execute_training_process import execute_training_process
+
+from checkpoint_engine.save_checkpoint import save_checkpoint
+from checkpoint_engine.load_checkpoint import load_checkpoint
+
+
+class ElectroMagneticPINN:
+    def __init__(self):
+        self.sampler_config = SimpleNamespace(
+            dynamic_resampling=True,
+            resample_interval=200
+        )
+
+        self.training_config = SimpleNamespace(
+            adam_learning_rate=1e-3,
+            adam_eta_min=1e-6,
+            number_of_adam_epochs=3000,
+            enable_lbfgs_refinement=False,
+            lbfgs_max_iter=300,
+            lbfgs_lr=1.0,
+            energy_convergence_tol=1e-7,
+            energy_patience=500,
+            grad_clip_max_norm=1.0,
+            max_non_finite_streak=5,
+            adam_log_interval=100
+        )
+
+        self.visualization_config = SimpleNamespace(
+            active=False,
+            update_interval=200,
+            output_directory="animation_frames",
+            resolution=80,
+            generate_gif_animation=True,
+            gif_filename="training_process.gif",
+            generate_mp4_video=True,
+            mp4_filename="training_process.mp4",
+            animation_fps=5,
+            mp4_codec="libx264",
+            mp4_quality=8,
+            display_colab_frames=True,
+
+            contour_levels=60,
+
+            energy_vmin=None,
+            energy_vmax=None,
+            energy_cmap="coolwarm",
+
+            if_vmin=1e-9,
+            if_vmax=1e-3,
+            if_discrete_levels=[1e-9, 1e-8, 1e-7, 1e-6, 1e-5, 1e-4, 1e-3],
+
+            mur_scale="linear",
+            mur_vmin=0.0,
+            mur_vmax=3000.0,
+            mur_cmap="turbo",
+
+            az_scale="linear",
+            az_vmin=None,
+            az_vmax=None,
+            az_cmap="jet",
+
+            b_mag_scale="linear",
+            b_mag_vmin=0.0,
+            b_mag_vmax=1.8,
+            b_mag_cmap="ansys_fem",
+            b_mag_unit="Tesla",
+            b_mag_number_of_division=100,
+
+            by_scale="linear",
+            by_vmin=None,
+            by_vmax=None,
+            by_cmap="coolwarm"
+        )
+
+        self.simulation_domain_engine_instance = SimulationDomain(electro_magnetic_pinn=self)
+        self.pinn_architecture_instance = None
+        self.training_manager_instance = None
+        self.variational_energy_loss_instance = None
+        self.interface_loss_instance = None
+        self.collocation_sampler_instance = None
+        self.visualizer_instance = None
+
+    @property
+    def physics_config(self):
+        return self.simulation_domain_engine_instance.physics_config
+
+    @property
+    def L0(self):
+        return self.simulation_domain_engine_instance.L0
+
+    @property
+    def H0(self):
+        return self.simulation_domain_engine_instance.H0
+
+    @property
+    def nu0(self):
+        return self.simulation_domain_engine_instance.nu0
+
+    @property
+    def A0(self):
+        return self.simulation_domain_engine_instance.A0
+
+    @property
+    def B0(self):
+        return self.simulation_domain_engine_instance.B0
+
+    def update_electromagnetic_pinn(self):
+        self._build_system()
+
+    def _build_system(self):
+        return _build_system(self)
+
+    def evaluate_fields(self, points_tensor, return_numpy=False):
+        return evaluate_fields(self, points_tensor, return_numpy=return_numpy)
+
+    def plot_fields(self, resolution=180, save_path=None, show=False, figsize=(12, 10)):
+        return plot_fields(self, resolution=resolution, save_path=save_path, show=show, figsize=figsize)
+
+    def execute_training_process(self):
+        return execute_training_process(self)
+
+    def save_checkpoint(self, filepath=None):
+        return save_checkpoint(self, filepath=filepath)
+
+    def load_checkpoint(self, filepath=None):
+        return load_checkpoint(self, filepath=filepath)
+
+    @classmethod
+    def from_checkpoint(cls, filepath=None):
+        instance = cls()
+        return instance.load_checkpoint(filepath=filepath)
+
+    def visualize_collocation_sampling(self, domains_data=None, save_path=None, show=True):
+        if domains_data is None:
+            if self.collocation_sampler_instance is None:
+                from physics_domain.collocation_sampler import CollocationSampler
+                self.collocation_sampler_instance = CollocationSampler(
+                    electro_magnetic_pinn=self,
+                    device=getattr(self, 'computation_device', torch.device('cuda'))
+                )
+            domains_data = self.collocation_sampler_instance.generate_all_domain_points()
+
+        from visualization.plot_collocation_sampling import plot_collocation_sampling
+        return plot_collocation_sampling(domains_data=domains_data, save_path=save_path, show=show)
+
+    def display_training_points_count(self, domains_data=None):
+        if self.collocation_sampler_instance is None:
+            from physics_domain.collocation_sampler import CollocationSampler
+            self.collocation_sampler_instance = CollocationSampler(
+                electro_magnetic_pinn=self,
+                device=getattr(self, 'computation_device', torch.device('cuda'))
+            )
+        return self.collocation_sampler_instance.get_training_points_count(domains_data=domains_data)
