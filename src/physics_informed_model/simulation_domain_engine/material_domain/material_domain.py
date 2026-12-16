@@ -49,7 +49,7 @@ class MaterialDomain:
             hidden_layers=4,
             hidden_neurons=64,
             activation_function=nn.SiLU(),
-            fourier_features=True,
+            fourier_features=False,
             fourier_sigma=1.2,
             fourier_mapping_size=128
         )
