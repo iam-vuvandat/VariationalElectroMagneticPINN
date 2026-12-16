@@ -20,6 +20,13 @@ def main():
     pinn.network_config.activation_function = nn.Tanh()
     pinn.network_config.fourier_features = False
 
+    pinn.visualization_config.b_mag_unit = "mTesla"
+    pinn.visualization_config.b_mag_vmin = 0.0
+    pinn.visualization_config.b_mag_vmax = None
+    pinn.visualization_config.b_mag_scale = "linear"
+    pinn.visualization_config.mur_scale = "log"
+    pinn.visualization_config.mur_vmin = 1.0
+
     core_outline = [
         [-0.02, -0.02],
         [0.02, -0.02],

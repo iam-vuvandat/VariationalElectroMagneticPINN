@@ -81,7 +81,7 @@ class ElectroMagneticPINN:
 
             b_mag_scale="linear",
             b_mag_vmin=0.0,
-            b_mag_vmax=1.8,
+            b_mag_vmax=None,
             b_mag_cmap="ansys_fem",
             b_mag_unit="Tesla",
             b_mag_number_of_division=100,

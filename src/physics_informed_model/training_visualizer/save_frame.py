@@ -216,32 +216,47 @@ def save_frame(visualizer_instance, epoch, loss_value, domains_data, loss_breakd
     B_mag_plot = B_mag_numpy * b_scale
     unit_str = "mTesla" if b_unit == "mTesla" else "T"
 
-    b_min = float(vis_cfg.b_mag_vmin) if getattr(vis_cfg, 'b_mag_vmin', None) is not None else 0.0
+    b_scale_mode = getattr(vis_cfg, 'b_mag_scale', 'linear')
     b_max = float(vis_cfg.b_mag_vmax) if getattr(vis_cfg, 'b_mag_vmax', None) is not None else float(np.max(B_mag_plot))
-    if b_max <= b_min:
-        b_max = b_min + 1e-12
-    b_mag_clamped = np.clip(B_mag_plot, b_min, b_max)
+    if b_scale_mode == 'log':
+        pos_b = B_mag_plot[B_mag_plot > 0.0]
+        default_b_min = max(float(np.min(pos_b)), b_max * 1e-4) if pos_b.size > 0 else 1e-6
+        b_min = float(vis_cfg.b_mag_vmin) if (getattr(vis_cfg, 'b_mag_vmin', None) is not None and float(vis_cfg.b_mag_vmin) > 0.0) else default_b_min
+        if b_max <= b_min:
+            b_max = b_min * 10.0
+        b_mag_clamped = np.clip(B_mag_plot, b_min, b_max)
+    else:
+        b_min = float(vis_cfg.b_mag_vmin) if getattr(vis_cfg, 'b_mag_vmin', None) is not None else 0.0
+        if b_max <= b_min:
+            b_max = b_min + 1e-12
+        b_mag_clamped = np.clip(B_mag_plot, b_min, b_max)
     num_div = getattr(vis_cfg, 'b_mag_number_of_division', None)
 
     if getattr(vis_cfg, 'b_mag_cmap', 'jet') == "ansys_fem":
         if num_div is not None and num_div > 0:
             cmap_b = mcolors.LinearSegmentedColormap.from_list("ansys_fem_interp", ANSYS_FEM_HEX_COLORS, N=num_div)
-            levels_b = np.linspace(b_min, b_max, num_div + 1)
+            levels_b = np.logspace(np.log10(b_min), np.log10(b_max), num_div + 1) if b_scale_mode == 'log' else np.linspace(b_min, b_max, num_div + 1)
             norm_b = mcolors.BoundaryNorm(levels_b, ncolors=cmap_b.N, clip=True)
         else:
             cmap_b = mcolors.ListedColormap(ANSYS_FEM_HEX_COLORS)
-            levels_b = np.linspace(b_min, b_max, 21)
+            levels_b = np.logspace(np.log10(b_min), np.log10(b_max), 21) if b_scale_mode == 'log' else np.linspace(b_min, b_max, 21)
             norm_b = mcolors.BoundaryNorm(levels_b, ncolors=cmap_b.N, clip=True)
     else:
         cmap_b = vis_cfg.b_mag_cmap
-        levels_b = np.linspace(b_min, b_max, n_levels)
-        norm_b = Normalize(vmin=b_min, vmax=b_max)
+        if b_scale_mode == 'log':
+            levels_b = np.logspace(np.log10(b_min), np.log10(b_max), n_levels)
+            norm_b = LogNorm(vmin=b_min, vmax=b_max)
+        else:
+            levels_b = np.linspace(b_min, b_max, n_levels)
+            norm_b = Normalize(vmin=b_min, vmax=b_max)
 
     contour_b = axs[1, 2].contourf(
         visualizer_instance.X_grid, visualizer_instance.Y_grid, b_mag_clamped, levels=levels_b,
         cmap=cmap_b, norm=norm_b
     )
-    fig.colorbar(contour_b, ax=axs[1, 2], label=f"|B| ({unit_str})")
+    cbar_b = fig.colorbar(contour_b, ax=axs[1, 2], label=f"|B| ({unit_str})")
+    if b_scale_mode == 'log' and getattr(vis_cfg, 'b_mag_cmap', 'jet') == "ansys_fem":
+        cbar_b.ax.set_yscale('log')
     draw_domain_outlines(axs[1, 2], color='#111111', linestyle='--', linewidth=0.7, alpha=0.6)
     axs[1, 2].set_title(r"|B| map", fontsize=11, fontweight='bold')
     axs[1, 2].set_aspect('equal')
