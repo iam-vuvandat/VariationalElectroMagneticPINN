@@ -90,7 +90,7 @@ def plot_fields(pinn_instance, resolution=180, save_path=None, show=False, figsi
     axs[0, 0].set_aspect('equal')
 
     b_scale_mode = getattr(vis_cfg, 'b_mag_scale', 'linear')
-    b_max = float(vis_cfg.b_mag_vmax) if getattr(vis_cfg, 'b_mag_vmax', None) is not None else float(np.max(B_mag_grid))
+    b_max = float(vis_cfg.b_mag_vmax) if getattr(vis_cfg, 'b_mag_vmax', None) is not None else float(np.percentile(B_mag_grid, 99.5))
     if b_scale_mode == 'log':
         pos_b = B_mag_grid[B_mag_grid > 0.0]
         default_b_min = max(float(np.min(pos_b)), b_max * 1e-4) if pos_b.size > 0 else 1e-6

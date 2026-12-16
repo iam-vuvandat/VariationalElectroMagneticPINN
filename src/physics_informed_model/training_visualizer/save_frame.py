@@ -138,8 +138,8 @@ def save_frame(visualizer_instance, epoch, loss_value, domains_data, loss_breakd
     ax_pts.set_ylim(visualizer_instance.y_bounds)
     ax_pts.set_aspect('equal')
 
-    e_min = float(vis_cfg.energy_vmin) if getattr(vis_cfg, 'energy_vmin', None) is not None else float(np.min(energy_numpy))
-    e_max = float(vis_cfg.energy_vmax) if getattr(vis_cfg, 'energy_vmax', None) is not None else float(np.max(energy_numpy))
+    e_min = float(vis_cfg.energy_vmin) if getattr(vis_cfg, 'energy_vmin', None) is not None else float(np.percentile(energy_numpy, 0.5))
+    e_max = float(vis_cfg.energy_vmax) if getattr(vis_cfg, 'energy_vmax', None) is not None else float(np.percentile(energy_numpy, 99.5))
     if e_max <= e_min:
         e_max = e_min + 1e-12
     energy_clamped = np.clip(energy_numpy, e_min, e_max)
@@ -226,7 +226,7 @@ def save_frame(visualizer_instance, epoch, loss_value, domains_data, loss_breakd
     unit_str = "mTesla" if b_unit == "mTesla" else "T"
 
     b_scale_mode = getattr(vis_cfg, 'b_mag_scale', 'linear')
-    b_max = float(vis_cfg.b_mag_vmax) if getattr(vis_cfg, 'b_mag_vmax', None) is not None else float(np.max(B_mag_plot))
+    b_max = float(vis_cfg.b_mag_vmax) if getattr(vis_cfg, 'b_mag_vmax', None) is not None else float(np.percentile(B_mag_plot, 99.5))
     if b_scale_mode == 'log':
         pos_b = B_mag_plot[B_mag_plot > 0.0]
         default_b_min = max(float(np.min(pos_b)), b_max * 1e-4) if pos_b.size > 0 else 1e-6

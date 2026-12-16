@@ -70,12 +70,12 @@ def main():
     pinn_model.network_config.architecture_type = "modresnet"
     pinn_model.network_config.hidden_layers = 5
     pinn_model.network_config.hidden_neurons = 128
-    pinn_model.network_config.activation_function = nn.SiLU()
+    pinn_model.network_config.activation_function = nn.Tanh()
     pinn_model.network_config.fourier_features = True
     pinn_model.network_config.fourier_mode = "tensor_product"
-    pinn_model.network_config.fourier_harmonics = 3
+    pinn_model.network_config.fourier_harmonics = 2
 
-    pinn_model.sampler_config.dynamic_resampling = True
+    pinn_model.sampler_config.dynamic_resampling = False
     pinn_model.sampler_config.resample_interval = 500
 
     pinn_model.visualization_config.active = True
@@ -85,10 +85,13 @@ def main():
     pinn_model.visualization_config.az_scale = "linear"
     pinn_model.visualization_config.az_vmin = None
     pinn_model.visualization_config.az_vmax = None
+    pinn_model.visualization_config.b_mag_vmin = 0.0
+    pinn_model.visualization_config.b_mag_vmax = 1.8
 
     pinn_model.training_config.number_of_adam_epochs = 12000
-    pinn_model.training_config.adam_learning_rate = 1e-3
-    pinn_model.training_config.adam_eta_min = 1e-5
+    pinn_model.training_config.adam_learning_rate = 3e-4
+    pinn_model.training_config.adam_eta_min = 3e-6
+    pinn_model.training_config.lr_scheduler_type = "exponential"
     pinn_model.training_config.enable_lbfgs_refinement = True
     pinn_model.training_config.lbfgs_max_iter = 500
     pinn_model.training_config.lbfgs_lr = 1.0
@@ -109,7 +112,7 @@ def main():
     iron_yoke.physics_config.is_nonlinear = True
     iron_yoke.training_config.energy_weight = 1.0
     iron_yoke.training_config.sampling_density_multiplier = 1.0
-    iron_yoke.training_config.number_of_interior_points = 6000
+    iron_yoke.training_config.number_of_interior_points = 8000
     iron_yoke.build_domain()
 
     magnet_left = sim_domain.create_material_domain(
@@ -121,7 +124,7 @@ def main():
     magnet_left.physics_config.is_nonlinear = False
     magnet_left.training_config.energy_weight = 1.0
     magnet_left.training_config.sampling_density_multiplier = 1.0
-    magnet_left.training_config.number_of_interior_points = 2500
+    magnet_left.training_config.number_of_interior_points = 3500
     magnet_left.build_domain()
 
     magnet_right = sim_domain.create_material_domain(
@@ -133,13 +136,13 @@ def main():
     magnet_right.physics_config.is_nonlinear = False
     magnet_right.training_config.energy_weight = 1.0
     magnet_right.training_config.sampling_density_multiplier = 1.0
-    magnet_right.training_config.number_of_interior_points = 2500
+    magnet_right.training_config.number_of_interior_points = 3500
     magnet_right.build_domain()
 
     bg_domain = sim_domain.build_background_domain(domain_name="background")
     bg_domain.training_config.energy_weight = 1.0
     bg_domain.training_config.sampling_density_multiplier = 1.0
-    bg_domain.training_config.number_of_interior_points = 12000
+    bg_domain.training_config.number_of_interior_points = 15000
 
     pinn_model.update_electromagnetic_pinn()
 

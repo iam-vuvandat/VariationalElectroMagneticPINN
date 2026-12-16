@@ -18,10 +18,10 @@ def main():
     pinn.network_config.architecture_type = "modresnet"
     pinn.network_config.hidden_layers = 5
     pinn.network_config.hidden_neurons = 128
-    pinn.network_config.activation_function = nn.SiLU()
+    pinn.network_config.activation_function = nn.Tanh()
     pinn.network_config.fourier_features = True
     pinn.network_config.fourier_mode = "tensor_product"
-    pinn.network_config.fourier_harmonics = 3
+    pinn.network_config.fourier_harmonics = 2
 
     pinn.visualization_config.b_mag_unit = "mTesla"
     pinn.visualization_config.b_mag_vmin = 0.0
@@ -48,7 +48,7 @@ def main():
         outline=core_outline,
         holes=[core_hole]
     )
-    core.training_config.number_of_interior_points = 5000
+    core.training_config.number_of_interior_points = 6000
 
     coil_left = sim.create_material_domain(
         domain_name="coil_left",
@@ -62,7 +62,7 @@ def main():
     )
     coil_left.physics_config.current = 1500.0
     coil_left.build_domain()
-    coil_left.training_config.number_of_interior_points = 2000
+    coil_left.training_config.number_of_interior_points = 2500
 
     coil_right = sim.create_material_domain(
         domain_name="coil_right",
@@ -76,18 +76,18 @@ def main():
     )
     coil_right.physics_config.current = -1500.0
     coil_right.build_domain()
-    coil_right.training_config.number_of_interior_points = 2000
+    coil_right.training_config.number_of_interior_points = 2500
 
     bg = sim.build_background_domain()
-    bg.training_config.number_of_interior_points = 8000
+    bg.training_config.number_of_interior_points = 10000
 
     pinn.training_config.number_of_adam_epochs = 5000
-    pinn.training_config.adam_learning_rate = 1e-3
-    pinn.training_config.adam_eta_min = 1e-6
-    pinn.training_config.lr_scheduler_type = "cosine"
+    pinn.training_config.adam_learning_rate = 3e-4
+    pinn.training_config.adam_eta_min = 3e-6
+    pinn.training_config.lr_scheduler_type = "exponential"
     pinn.training_config.enable_lbfgs_refinement = True
     pinn.training_config.lbfgs_max_iter = 300
-    pinn.sampler_config.dynamic_resampling = True
+    pinn.sampler_config.dynamic_resampling = False
     pinn.sampler_config.resample_interval = 500
 
     pinn.execute_training_process()
