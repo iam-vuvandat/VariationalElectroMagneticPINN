@@ -3,7 +3,7 @@ import torch
 import torch.optim as optim
 
 
-def _compute_subnetwork_grad_norm(parameters):
+def _compute_network_grad_norm(parameters):
     sq_sum = None
     for param in parameters:
         if param.grad is not None:
@@ -53,14 +53,8 @@ def train_adam(
         eta_min=eta_min
     )
 
-    domain_map = getattr(model, 'domain_map', {})
-    net_labels = {}
-    for nk in model.networks.keys():
-        dom = domain_map.get(nk)
-        net_labels[nk] = getattr(dom, 'domain_name', nk) if dom is not None else nk
-
-    window_raw_grad_max = {nk: 0.0 for nk in model.networks.keys()}
-    window_clip_hits = {nk: 0 for nk in model.networks.keys()}
+    window_raw_grad_max = 0.0
+    window_clip_hits = 0
     window_steps = 0
 
     stop_reason = f"completed all {epochs} epochs"
@@ -97,15 +91,14 @@ def train_adam(
         loss.backward()
 
         window_steps += 1
-        for nk, sub_net in model.networks.items():
-            if max_clip_norm > 0.0:
-                raw_norm = float(torch.nn.utils.clip_grad_norm_(sub_net.parameters(), max_norm=max_clip_norm).item())
-                if raw_norm > max_clip_norm:
-                    window_clip_hits[nk] += 1
-            else:
-                raw_norm = _compute_subnetwork_grad_norm(sub_net.parameters())
-            if raw_norm > window_raw_grad_max[nk]:
-                window_raw_grad_max[nk] = raw_norm
+        if max_clip_norm > 0.0:
+            raw_norm = float(torch.nn.utils.clip_grad_norm_(model.parameters(), max_norm=max_clip_norm).item())
+            if raw_norm > max_clip_norm:
+                window_clip_hits += 1
+        else:
+            raw_norm = _compute_network_grad_norm(model.parameters())
+        if raw_norm > window_raw_grad_max:
+            window_raw_grad_max = raw_norm
 
         training_manager_instance.optimizer_adam.step()
         scheduler_adam.step()
@@ -158,24 +151,18 @@ def train_adam(
                 current_loss_value = bd["total"]
             bc_val = bd.get('boundary_loss', 0.0)
             current_lr = training_manager_instance.optimizer_adam.param_groups[0]['lr']
-            az_dom_bd = training_manager_instance.get_domain_az_breakdown()
-            az_dom_str = ", ".join(f"{k}={v:.2e}" for k, v in az_dom_bd.items())
             denom_steps = max(window_steps, 1)
-            grad_str = ", ".join(
-                f"{net_labels[nk]}={window_raw_grad_max[nk]:.2e}({100.0 * window_clip_hits[nk] / denom_steps:.0f}%)"
-                for nk in model.networks.keys()
-            )
+            clip_pct = 100.0 * window_clip_hits / denom_steps
             print(
                 f"Adam epoch {epoch + 1:05d} | lr = {current_lr:.2e} | total = {current_loss_value:+.4e} | "
                 f"energy = {bd.get('variational_energy', 0.0):+.4e} "
                 f"(coenergy = {bd.get('magnetic_coenergy', 0.0):.3e}, work = {bd.get('source_work', 0.0):.3e}) | "
-                f"interface_Az = {bd.get('interface_Az', 0.0):.2e} | "
-                f"boundary = {bc_val:.2e} | Az_domains[{az_dom_str}] | "
-                f"grad_raw_max[{grad_str}] | time = {epoch_elapsed * 1000.0:.2f} ms"
+                f"boundary = {bc_val:.2e} | "
+                f"grad_raw_max = {window_raw_grad_max:.2e}({clip_pct:.0f}%) | "
+                f"time = {epoch_elapsed * 1000.0:.2f} ms"
             )
-            for nk in model.networks.keys():
-                window_raw_grad_max[nk] = 0.0
-                window_clip_hits[nk] = 0
+            window_raw_grad_max = 0.0
+            window_clip_hits = 0
             window_steps = 0
 
         if training_manager_instance.visualizer and (is_vis_frame_step or converged_energy):

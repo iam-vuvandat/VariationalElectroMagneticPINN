@@ -1,4 +1,5 @@
 import torch
+import torch.nn as nn
 import matplotlib
 matplotlib.use('Agg')
 
@@ -16,6 +17,15 @@ from checkpoint_engine.load_checkpoint import load_checkpoint
 
 class ElectroMagneticPINN:
     def __init__(self):
+        self.network_config = SimpleNamespace(
+            hidden_layers=5,
+            hidden_neurons=128,
+            activation_function=nn.Tanh(),
+            fourier_features=False,
+            fourier_sigma=1.0,
+            fourier_mapping_size=128
+        )
+
         self.sampler_config = SimpleNamespace(
             dynamic_resampling=True,
             resample_interval=200
@@ -25,7 +35,7 @@ class ElectroMagneticPINN:
             adam_learning_rate=1e-3,
             adam_eta_min=1e-6,
             number_of_adam_epochs=3000,
-            enable_lbfgs_refinement=False,
+            enable_lbfgs_refinement=True,
             lbfgs_max_iter=300,
             lbfgs_lr=1.0,
             energy_convergence_tol=1e-7,
@@ -55,9 +65,9 @@ class ElectroMagneticPINN:
             energy_vmax=None,
             energy_cmap="coolwarm",
 
-            if_vmin=1e-9,
-            if_vmax=1e-3,
-            if_discrete_levels=[1e-9, 1e-8, 1e-7, 1e-6, 1e-5, 1e-4, 1e-3],
+            bc_vmin=1e-9,
+            bc_vmax=1e-3,
+            bc_discrete_levels=[1e-9, 1e-8, 1e-7, 1e-6, 1e-5, 1e-4, 1e-3],
 
             mur_scale="linear",
             mur_vmin=0.0,
@@ -86,7 +96,6 @@ class ElectroMagneticPINN:
         self.pinn_architecture_instance = None
         self.training_manager_instance = None
         self.variational_energy_loss_instance = None
-        self.interface_loss_instance = None
         self.collocation_sampler_instance = None
         self.visualizer_instance = None
 

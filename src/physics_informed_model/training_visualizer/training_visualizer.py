@@ -27,7 +27,6 @@ class TrainingVisualizer:
         self.energy_history = []
         self.coenergy_history = []
         self.source_work_history = []
-        self.az_loss_history = []
         self.bc_loss_history = []
 
         if not os.path.exists(self.output_directory):
@@ -54,13 +53,11 @@ class TrainingVisualizer:
         energy_val = float(loss_breakdown.get('variational_energy', loss_value))
         coenergy_val = float(loss_breakdown.get('magnetic_coenergy', 0.0))
         work_val = float(loss_breakdown.get('source_work', 0.0))
-        az_val = max(float(loss_breakdown.get('interface_Az', 1e-16)), 1e-16)
         bc_val = max(float(loss_breakdown.get('boundary_loss', 1e-16)), 1e-16)
 
         self.energy_history.append(energy_val)
         self.coenergy_history.append(coenergy_val)
         self.source_work_history.append(work_val)
-        self.az_loss_history.append(az_val)
         self.bc_loss_history.append(bc_val)
 
     def save_frame(self, epoch, loss_value, domains_data, loss_breakdown=None):

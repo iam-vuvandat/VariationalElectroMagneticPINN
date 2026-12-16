@@ -2,8 +2,7 @@ import torch.optim as optim
 
 from training_engine.compute_loss import (
     compute_loss,
-    materialize_loss_breakdown,
-    materialize_domain_az_breakdown
+    materialize_loss_breakdown
 )
 from training_engine.train_adam import train_adam
 from training_engine.train_lbfgs import train_lbfgs
@@ -20,15 +19,13 @@ class TrainingManager:
         model = self.electro_magnetic_pinn.pinn_architecture_instance
 
         self.optimizer_adam = optim.Adam(
-            model.networks.parameters(),
+            model.parameters(),
             lr=self.base_learning_rate_adam,
             fused=True
         )
 
         self.last_loss_breakdown = {}
         self.last_loss_tensors = {}
-        self.last_domain_az_tensors = {}
-        self.last_domain_az_breakdown = {}
         self.completed_adam_epochs = 0
         self.global_step = 0
 
@@ -41,10 +38,6 @@ class TrainingManager:
         return self.electro_magnetic_pinn.variational_energy_loss_instance
 
     @property
-    def interface_evaluator(self):
-        return self.electro_magnetic_pinn.interface_loss_instance
-
-    @property
     def visualizer(self):
         return self.electro_magnetic_pinn.visualizer_instance
 
@@ -54,9 +47,6 @@ class TrainingManager:
 
     def get_loss_breakdown(self):
         return materialize_loss_breakdown(self)
-
-    def get_domain_az_breakdown(self):
-        return materialize_domain_az_breakdown(self)
 
     def compute_loss(self, domains_data):
         return compute_loss(self, domains_data)

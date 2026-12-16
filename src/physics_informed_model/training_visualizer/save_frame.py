@@ -5,7 +5,6 @@ import matplotlib.pyplot as plt
 import matplotlib.colors as mcolors
 from matplotlib.colors import LogNorm, Normalize
 from simulation_domain_engine.global_physical_properties_evaluation import VACUUM_RELUCTIVITY
-from training_engine.resolve_domain_net_key import resolve_domain_net_key
 
 ANSYS_FEM_HEX_COLORS = [
     '#0000FF', '#0036FF', '#006BFF', '#00A1FF', '#00D7FF',
@@ -27,7 +26,6 @@ def save_frame(visualizer_instance, epoch, loss_value, domains_data, loss_breakd
 
     model = visualizer_instance.electro_magnetic_pinn.pinn_architecture_instance
     energy_evaluator = visualizer_instance.electro_magnetic_pinn.variational_energy_loss_instance
-    interface_evaluator = visualizer_instance.electro_magnetic_pinn.interface_loss_instance
     sim_domain = visualizer_instance.electro_magnetic_pinn.simulation_domain_engine_instance
     vis_cfg = visualizer_instance.electro_magnetic_pinn.visualization_config
 
@@ -35,34 +33,36 @@ def save_frame(visualizer_instance, epoch, loss_value, domains_data, loss_breakd
     computation_device = next(model.parameters()).device
     eval_points = visualizer_instance.eval_points_tensor.to(computation_device).detach().clone().requires_grad_(True)
 
+    Az_star = model(eval_points)
+    grad_star = torch.autograd.grad(
+        outputs=Az_star,
+        inputs=eval_points,
+        grad_outputs=torch.ones_like(Az_star),
+        create_graph=True
+    )[0]
+
+    A_z_phys = Az_star * sim_domain.A0
+    B_x_phys = grad_star[:, 1:2] * sim_domain.A0
+    B_y_phys = -grad_star[:, 0:1] * sim_domain.A0
+    B_mag_all = torch.sqrt(B_x_phys ** 2 + B_y_phys ** 2 + 1e-16)
+
     with torch.no_grad():
-        phys_props = sim_domain.evaluate_global_physical_properties(eval_points)
+        phys_props = sim_domain.evaluate_global_physical_properties(eval_points.detach())
         mat_id = phys_props["material_classification"].view(-1)
 
-    A_z_phys = torch.zeros((eval_points.shape[0], 1), device=computation_device)
-    B_x_phys = torch.zeros((eval_points.shape[0], 1), device=computation_device)
-    B_y_phys = torch.zeros((eval_points.shape[0], 1), device=computation_device)
-    nu_phys_all = torch.zeros((eval_points.shape[0], 1), device=computation_device)
+    nu_phys_all = torch.full((eval_points.shape[0], 1), VACUUM_RELUCTIVITY, device=computation_device)
     energy_density_all = torch.zeros((eval_points.shape[0], 1), device=computation_device)
 
     for domain in sim_domain.domains_list:
         d_id = domain.domain_id
-        net_key = resolve_domain_net_key(domain, model)
         mask_flat = (mat_id == float(d_id))
         if mask_flat.any():
-            sub_pts = eval_points[mask_flat].detach().clone().requires_grad_(True)
-            Az_sub_star = model.forward_network(net_key, sub_pts)
-            grad_sub_star = torch.autograd.grad(
-                outputs=Az_sub_star, inputs=sub_pts,
-                grad_outputs=torch.ones_like(Az_sub_star), create_graph=True
-            )[0]
-            Az_sub_phys = Az_sub_star * sim_domain.A0
-            Bx_sub_phys = grad_sub_star[:, 1:2] * sim_domain.A0
-            By_sub_phys = -grad_sub_star[:, 0:1] * sim_domain.A0
-            B_mag_sub = torch.sqrt(Bx_sub_phys ** 2 + By_sub_phys ** 2 + 1e-16)
+            sub_pts = eval_points[mask_flat]
+            sub_Az_star = Az_star[mask_flat]
+            sub_B_mag = B_mag_all[mask_flat]
 
             if getattr(domain.physics_config, 'is_nonlinear', False):
-                nu_dom = domain.evaluate_reluctivity(sub_pts, B_magnitude_tensor=B_mag_sub, is_nonlinear=True).to(computation_device)
+                nu_dom = domain.evaluate_reluctivity(sub_pts, B_magnitude_tensor=sub_B_mag, is_nonlinear=True).to(computation_device)
             else:
                 nu_dom = domain.evaluate_reluctivity(sub_pts, is_nonlinear=False).to(computation_device)
 
@@ -71,111 +71,25 @@ def save_frame(visualizer_instance, epoch, loss_value, domains_data, loss_breakd
             jz_dom = domain.evaluate_current_density(sub_pts).to(computation_device)
 
             e_dens_star, _, _ = energy_evaluator.compute_pointwise_energy_terms(
-                xy=sub_pts, A_z_star=Az_sub_star, domain=domain, J_z=jz_dom, H_cx=hx_dom, H_cy=hy_dom
+                xy=sub_pts, A_z_star=sub_Az_star, domain=domain, J_z=jz_dom, H_cx=hx_dom, H_cy=hy_dom
             )
 
-            A_z_phys[mask_flat] = Az_sub_phys.detach()
-            B_x_phys[mask_flat] = Bx_sub_phys.detach()
-            B_y_phys[mask_flat] = By_sub_phys.detach()
             nu_phys_all[mask_flat] = nu_dom.detach()
             energy_density_all[mask_flat] = e_dens_star.detach()
 
-    A_z_numpy = A_z_phys.cpu().numpy().reshape(visualizer_instance.resolution, visualizer_instance.resolution)
-    B_x_numpy = B_x_phys.cpu().numpy().reshape(visualizer_instance.resolution, visualizer_instance.resolution)
-    B_y_numpy = B_y_phys.cpu().numpy().reshape(visualizer_instance.resolution, visualizer_instance.resolution)
+    A_z_numpy = A_z_phys.detach().cpu().numpy().reshape(visualizer_instance.resolution, visualizer_instance.resolution)
+    B_x_numpy = B_x_phys.detach().cpu().numpy().reshape(visualizer_instance.resolution, visualizer_instance.resolution)
+    B_y_numpy = B_y_phys.detach().cpu().numpy().reshape(visualizer_instance.resolution, visualizer_instance.resolution)
     B_mag_numpy = np.sqrt(B_x_numpy ** 2 + B_y_numpy ** 2)
     mu_r_numpy = (VACUUM_RELUCTIVITY / torch.clamp(nu_phys_all, min=1e-6)).cpu().numpy().reshape(visualizer_instance.resolution, visualizer_instance.resolution)
     energy_numpy = energy_density_all.cpu().numpy().reshape(visualizer_instance.resolution, visualizer_instance.resolution)
 
     domains_dict = domains_data.get("domains", domains_data)
-    shared_dict = domains_data.get("shared_interfaces", {})
-
-    if_coords_list = []
-    err_az_list = []
-
-    if interface_evaluator is not None:
-        for key, d in domains_dict.items():
-            domain = d["domain_object"]
-            net_key = resolve_domain_net_key(domain, model)
-            outer_pts = d.get("outer_surface_points", d.get("surface_points"))
-            if outer_pts is not None and outer_pts.shape[0] > 0 and net_key != 'background':
-                pts_req = outer_pts.to(computation_device).detach()
-                with torch.no_grad():
-                    e_az = interface_evaluator.compute_pointwise_potential_continuity(
-                        key_a=net_key, key_b='background', pts=pts_req
-                    )
-                if_coords_list.append(pts_req.cpu().numpy())
-                err_az_list.append(e_az.cpu().numpy().ravel())
-
-        for pair_key, pair_data in shared_dict.items():
-            s_pts = pair_data.get("interface_points")
-            if s_pts is not None and s_pts.shape[0] > 0:
-                pts_req = s_pts.to(computation_device).detach()
-                with torch.no_grad():
-                    e_az = interface_evaluator.compute_pointwise_potential_continuity(
-                        key_a=pair_data["key_a"], key_b=pair_data["key_b"], pts=pts_req
-                    )
-                if_coords_list.append(pts_req.cpu().numpy())
-                err_az_list.append(e_az.cpu().numpy().ravel())
-
-    if if_coords_list:
-        if_coords_all = np.vstack(if_coords_list)
-        err_az_all = np.concatenate(err_az_list)
-    else:
-        if_coords_all = np.empty((0, 2))
-        err_az_all = np.empty((0,))
-
     bc_pts = domains_data.get("boundary_points")
-    bc_coords_np = np.empty((0, 2))
-    err_bc_all = np.empty((0,))
-    boundary_obj = getattr(sim_domain, 'boundary', None)
+    bc_coords_np = bc_pts.cpu().detach().numpy() if (bc_pts is not None and bc_pts.shape[0] > 0) else np.empty((0, 2))
 
-    if bc_pts is not None and bc_pts.shape[0] > 0 and boundary_obj is not None:
-        bc_pts_dev = bc_pts.to(computation_device)
-        bc_coords_np = bc_pts.cpu().detach().numpy()
-        pot_val_star = float(getattr(boundary_obj.physics_config, 'potential_value', 0.0)) / max(sim_domain.A0, 1e-12)
-        bc_phys_props = sim_domain.evaluate_global_physical_properties(bc_pts_dev)
-        bc_mat_id = bc_phys_props["material_classification"].view(-1)
-
-        err_bc_list = []
-        for domain in sim_domain.domains_list:
-            d_id = domain.domain_id
-            net_key = resolve_domain_net_key(domain, model)
-            mask = (bc_mat_id == float(d_id))
-            if mask.any():
-                sub_pts = bc_pts_dev[mask]
-                with torch.no_grad():
-                    Az_bc_pred = model.forward_network(net_key, sub_pts)
-                    sq_err = (Az_bc_pred - pot_val_star) ** 2
-                err_bc_list.append(sq_err.cpu().view(-1).numpy())
-        if err_bc_list:
-            err_bc_all = np.concatenate(err_bc_list)
-
-    fig, axs = plt.subplots(3, 4, figsize=(24, 15))
+    fig, axs = plt.subplots(2, 4, figsize=(24, 11))
     n_levels = getattr(vis_cfg, 'contour_levels', 60)
-
-    ax_pts = axs[0, 0]
-    ax_pts.set_title("Quadrature & interface points", fontsize=11, fontweight='bold')
-    point_color = '#000000'
-
-    for key, d in domains_dict.items():
-        int_pts = d.get("interior_points")
-        if int_pts is not None and int_pts.shape[0] > 0:
-            pts_np = int_pts.detach().cpu().numpy()
-            ax_pts.scatter(pts_np[:, 0], pts_np[:, 1], s=0.6, color=point_color, marker='o', linewidths=0, alpha=0.55)
-        surf_pts = d.get("outer_surface_points", d.get("surface_points"))
-        if surf_pts is not None and surf_pts.shape[0] > 0:
-            pts_np = surf_pts.detach().cpu().numpy()
-            ax_pts.scatter(pts_np[:, 0], pts_np[:, 1], s=1.2, color=point_color, marker='o', linewidths=0, alpha=0.85)
-
-    for pair_key, pair_data in shared_dict.items():
-        if_pts = pair_data.get("interface_points")
-        if if_pts is not None and if_pts.shape[0] > 0:
-            pts_np = if_pts.detach().cpu().numpy()
-            ax_pts.scatter(pts_np[:, 0], pts_np[:, 1], s=1.2, color=point_color, marker='o', linewidths=0, alpha=0.95)
-
-    if bc_pts is not None and bc_pts.shape[0] > 0:
-        ax_pts.scatter(bc_coords_np[:, 0], bc_coords_np[:, 1], s=1.5, color=point_color, marker='o', linewidths=0, alpha=0.9)
 
     def draw_domain_outlines(ax_target, color='#111111', linestyle='-', linewidth=1.0, alpha=0.85):
         for dom in sim_domain.domains_list:
@@ -196,6 +110,19 @@ def save_frame(visualizer_instance, epoch, loss_value, domains_data, loss_breakd
                                 closed_hole[:, 0], closed_hole[:, 1],
                                 color=color, linestyle=linestyle, linewidth=linewidth, alpha=alpha, zorder=5
                             )
+
+    ax_pts = axs[0, 0]
+    ax_pts.set_title("Quadrature points (C0 continuous)", fontsize=11, fontweight='bold')
+    point_color = '#000000'
+
+    for key, d in domains_dict.items():
+        int_pts = d.get("interior_points")
+        if int_pts is not None and int_pts.shape[0] > 0:
+            pts_np = int_pts.detach().cpu().numpy()
+            ax_pts.scatter(pts_np[:, 0], pts_np[:, 1], s=0.6, color=point_color, marker='o', linewidths=0, alpha=0.55)
+
+    if bc_pts is not None and bc_pts.shape[0] > 0:
+        ax_pts.scatter(bc_coords_np[:, 0], bc_coords_np[:, 1], s=1.5, color=point_color, marker='o', linewidths=0, alpha=0.9)
 
     draw_domain_outlines(ax_pts, color='#555555', linestyle='--', linewidth=0.8, alpha=0.6)
     ax_pts.set_xlim(visualizer_instance.x_bounds)
@@ -229,44 +156,14 @@ def save_frame(visualizer_instance, epoch, loss_value, domains_data, loss_breakd
     ax_energy_hist.grid(True, which="both", ls="--", alpha=0.25)
     ax_energy_hist.legend(loc="upper right", fontsize=8.5)
 
-    ax_if_hist = axs[0, 3]
-    ax_if_hist.plot(steps, visualizer_instance.az_loss_history, label=r"$A_z$ interface loss", color="#d62728", linewidth=1.3)
-    ax_if_hist.plot(steps, visualizer_instance.bc_loss_history, label="BC loss", color="#9467bd", linewidth=1.2)
-    ax_if_hist.set_yscale('log')
-    ax_if_hist.set_title("Continuity & BC loss history", fontsize=11, fontweight='bold')
-    ax_if_hist.set_xlabel("Step")
-    ax_if_hist.set_ylabel("MSE")
-    ax_if_hist.grid(True, which="both", ls="--", alpha=0.25)
-    ax_if_hist.legend(loc="upper right", fontsize=8.5)
-
-    if_levels = getattr(vis_cfg, 'if_discrete_levels', [1e-9, 1e-8, 1e-7, 1e-6, 1e-5, 1e-4, 1e-3])
-    if_min = float(vis_cfg.if_vmin) if getattr(vis_cfg, 'if_vmin', None) is not None else float(if_levels[0])
-    if_max = float(vis_cfg.if_vmax) if getattr(vis_cfg, 'if_vmax', None) is not None else float(if_levels[-1])
-    if_cmap = plt.get_cmap('inferno', len(if_levels) - 1)
-    norm_if = mcolors.BoundaryNorm(if_levels, ncolors=if_cmap.N, clip=True)
-
-    def plot_scatter_loss_map(ax_target, coords, err_vals, title_str, cbar_label):
-        draw_domain_outlines(ax_target, color='#888888', linestyle='--', linewidth=0.8, alpha=0.7)
-        if coords.shape[0] > 0 and err_vals.shape[0] > 0:
-            err_clamped = np.clip(err_vals, if_min, if_max)
-            sc = ax_target.scatter(
-                coords[:, 0], coords[:, 1],
-                c=err_clamped, cmap=if_cmap, norm=norm_if,
-                s=6.0, marker='o', linewidths=0
-            )
-            cbar_if = fig.colorbar(sc, ax=ax_target, ticks=if_levels)
-            cbar_if.ax.set_yscale('log')
-            cbar_if.set_label(cbar_label, fontsize=9)
-        ax_target.set_xlim(visualizer_instance.x_bounds)
-        ax_target.set_ylim(visualizer_instance.y_bounds)
-        ax_target.set_title(title_str, fontsize=11, fontweight='bold')
-        ax_target.set_aspect('equal')
-
-    plot_scatter_loss_map(axs[1, 0], bc_coords_np, err_bc_all, r"Boundary error map", r"$(A_{z}^* - A_{z,\mathrm{bc}}^*)^2$")
-    plot_scatter_loss_map(axs[1, 1], if_coords_all, err_az_all, r"$A_z$ interface error map", r"$(A_{z,a}^* - A_{z,b}^*)^2$")
-
-    axs[1, 2].axis('off')
-    axs[1, 3].axis('off')
+    ax_bc_hist = axs[0, 3]
+    ax_bc_hist.plot(steps, visualizer_instance.bc_loss_history, label="BC loss", color="#9467bd", linewidth=1.3)
+    ax_bc_hist.set_yscale('log')
+    ax_bc_hist.set_title("Boundary condition loss history", fontsize=11, fontweight='bold')
+    ax_bc_hist.set_xlabel("Step")
+    ax_bc_hist.set_ylabel("MSE")
+    ax_bc_hist.grid(True, which="both", ls="--", alpha=0.25)
+    ax_bc_hist.legend(loc="upper right", fontsize=8.5)
 
     mur_min = vis_cfg.mur_vmin if vis_cfg.mur_vmin is not None else 0.0
     mur_max = vis_cfg.mur_vmax if vis_cfg.mur_vmax is not None else 3000.0
@@ -283,14 +180,14 @@ def save_frame(visualizer_instance, epoch, loss_value, domains_data, loss_breakd
         levels_mur = np.linspace(mur_min, mur_max, n_levels)
         lbl_mur = r"$\mu_r$ (Linear Scale)"
 
-    contour_mur = axs[2, 0].contourf(
+    contour_mur = axs[1, 0].contourf(
         visualizer_instance.X_grid, visualizer_instance.Y_grid, mu_r_clamped, levels=levels_mur,
         cmap=vis_cfg.mur_cmap, norm=norm_mur
     )
-    fig.colorbar(contour_mur, ax=axs[2, 0], label=lbl_mur)
-    draw_domain_outlines(axs[2, 0], color='#111111', linestyle='--', linewidth=0.7, alpha=0.6)
-    axs[2, 0].set_title("Permeability map", fontsize=11, fontweight='bold')
-    axs[2, 0].set_aspect('equal')
+    fig.colorbar(contour_mur, ax=axs[1, 0], label=lbl_mur)
+    draw_domain_outlines(axs[1, 0], color='#111111', linestyle='--', linewidth=0.7, alpha=0.6)
+    axs[1, 0].set_title("Permeability map", fontsize=11, fontweight='bold')
+    axs[1, 0].set_aspect('equal')
 
     az_min = float(vis_cfg.az_vmin) if getattr(vis_cfg, 'az_vmin', None) is not None else float(np.min(A_z_numpy))
     az_max = float(vis_cfg.az_vmax) if getattr(vis_cfg, 'az_vmax', None) is not None else float(np.max(A_z_numpy))
@@ -305,14 +202,14 @@ def save_frame(visualizer_instance, epoch, loss_value, domains_data, loss_breakd
         levels_az = np.linspace(az_min, az_max, n_levels) if az_min != az_max else n_levels
         norm_az = Normalize(vmin=az_min, vmax=az_max)
 
-    contour_az = axs[2, 1].contourf(
+    contour_az = axs[1, 1].contourf(
         visualizer_instance.X_grid, visualizer_instance.Y_grid, A_z_clamped, levels=levels_az,
         cmap=vis_cfg.az_cmap, norm=norm_az
     )
-    fig.colorbar(contour_az, ax=axs[2, 1], label=r"$A_z$ (Wb/m)")
-    draw_domain_outlines(axs[2, 1], color='#111111', linestyle='--', linewidth=0.7, alpha=0.6)
-    axs[2, 1].set_title(r"Az map", fontsize=11, fontweight='bold')
-    axs[2, 1].set_aspect('equal')
+    fig.colorbar(contour_az, ax=axs[1, 1], label=r"$A_z$ (Wb/m)")
+    draw_domain_outlines(axs[1, 1], color='#111111', linestyle='--', linewidth=0.7, alpha=0.6)
+    axs[1, 1].set_title(r"Az map", fontsize=11, fontweight='bold')
+    axs[1, 1].set_aspect('equal')
 
     b_unit = getattr(vis_cfg, 'b_mag_unit', 'Tesla')
     b_scale = 1000.0 if b_unit == "mTesla" else 1.0
@@ -340,33 +237,33 @@ def save_frame(visualizer_instance, epoch, loss_value, domains_data, loss_breakd
         levels_b = np.linspace(b_min, b_max, n_levels)
         norm_b = Normalize(vmin=b_min, vmax=b_max)
 
-    contour_b = axs[2, 2].contourf(
+    contour_b = axs[1, 2].contourf(
         visualizer_instance.X_grid, visualizer_instance.Y_grid, b_mag_clamped, levels=levels_b,
         cmap=cmap_b, norm=norm_b
     )
-    fig.colorbar(contour_b, ax=axs[2, 2], label=f"|B| ({unit_str})")
-    draw_domain_outlines(axs[2, 2], color='#111111', linestyle='--', linewidth=0.7, alpha=0.6)
-    axs[2, 2].set_title(r"|B| map", fontsize=11, fontweight='bold')
-    axs[2, 2].set_aspect('equal')
+    fig.colorbar(contour_b, ax=axs[1, 2], label=f"|B| ({unit_str})")
+    draw_domain_outlines(axs[1, 2], color='#111111', linestyle='--', linewidth=0.7, alpha=0.6)
+    axs[1, 2].set_title(r"|B| map", fontsize=11, fontweight='bold')
+    axs[1, 2].set_aspect('equal')
 
-    contour_b_bg = axs[2, 3].contourf(
+    contour_b_bg = axs[1, 3].contourf(
         visualizer_instance.X_grid, visualizer_instance.Y_grid, b_mag_clamped, levels=levels_b,
         cmap=cmap_b, norm=norm_b, alpha=0.3
     )
-    fig.colorbar(contour_b_bg, ax=axs[2, 3], label=f"|B| ({unit_str})")
+    fig.colorbar(contour_b_bg, ax=axs[1, 3], label=f"|B| ({unit_str})")
     step = max(1, visualizer_instance.resolution // 20)
     B_sub = np.maximum(B_mag_numpy[::step, ::step], 1e-12)
-    axs[2, 3].quiver(
+    axs[1, 3].quiver(
         visualizer_instance.X_grid[::step, ::step], visualizer_instance.Y_grid[::step, ::step],
         B_x_numpy[::step, ::step] / B_sub, B_y_numpy[::step, ::step] / B_sub,
         scale=30.0, color='black', pivot='mid'
     )
-    draw_domain_outlines(axs[2, 3], color='#111111', linestyle='--', linewidth=0.7, alpha=0.6)
-    axs[2, 3].set_title("B vector map", fontsize=11, fontweight='bold')
-    axs[2, 3].set_aspect('equal')
+    draw_domain_outlines(axs[1, 3], color='#111111', linestyle='--', linewidth=0.7, alpha=0.6)
+    axs[1, 3].set_title("B vector map", fontsize=11, fontweight='bold')
+    axs[1, 3].set_aspect('equal')
 
-    fig.suptitle(f"Variational Weak-Form Training: Step {epoch}", fontsize=16)
-    plt.tight_layout(rect=[0, 0, 1, 0.96])
+    fig.suptitle(f"Variational Weak-Form (C0 Continuous) Training: Step {epoch}", fontsize=16)
+    plt.tight_layout(rect=[0, 0, 1, 0.95])
 
     frame_name = os.path.join(visualizer_instance.output_directory, f"frame_{len(visualizer_instance.frame_paths) + 1:05d}.png")
     plt.savefig(frame_name, dpi=100)

@@ -14,7 +14,7 @@ def resolve_checkpoint_filepath(filepath=None):
     default_dir = root_dir / "checkpoints"
 
     if filepath is None:
-        return default_dir / "variational_pinn_checkpoint.pkl"
+        return default_dir / "variational_c0_checkpoint.pkl"
 
     path_obj = Path(filepath)
 
@@ -53,7 +53,6 @@ def _serialize_domains_specs(sim):
             "geometry_config": getattr(domain, "geometry_config", None),
             "physics_config": getattr(domain, "physics_config", None),
             "training_config": getattr(domain, "training_config", None),
-            "network_config": getattr(domain, "network_config", None),
         }
         specs.append(spec)
     return specs
@@ -70,14 +69,15 @@ def save_checkpoint(pinn_instance, filepath=None):
     boundary_obj = getattr(sim, "boundary", None) if sim else None
 
     checkpoint_data = {
-        "checkpoint_format_version": 3,
-        "formulation": "variational_weak_form",
+        "checkpoint_format_version": 4,
+        "formulation": "variational_c0_single_network",
         "model_state_dict": arch.state_dict() if arch else None,
         "optimizer_adam_state_dict": (
             tm.optimizer_adam.state_dict() if tm and tm.optimizer_adam else None
         ),
         "completed_adam_epochs": getattr(tm, "completed_adam_epochs", 0) if tm else 0,
         "global_step": getattr(tm, "global_step", 0) if tm else 0,
+        "network_config": pinn_instance.network_config,
         "sampler_config": pinn_instance.sampler_config,
         "training_config": pinn_instance.training_config,
         "visualization_config": pinn_instance.visualization_config,
@@ -94,7 +94,6 @@ def save_checkpoint(pinn_instance, filepath=None):
         "energy_history": getattr(vis, "energy_history", []) if vis else [],
         "coenergy_history": getattr(vis, "coenergy_history", []) if vis else [],
         "source_work_history": getattr(vis, "source_work_history", []) if vis else [],
-        "az_loss_history": getattr(vis, "az_loss_history", []) if vis else [],
         "bc_loss_history": getattr(vis, "bc_loss_history", []) if vis else [],
     }
 

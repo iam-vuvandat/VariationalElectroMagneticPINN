@@ -14,7 +14,7 @@ def execute_training_process(pinn_instance):
     lr_finish = float(getattr(t_cfg, 'adam_eta_min', 1e-6))
 
     print(
-        f"Variational Deep Ritz direct nonlinear optimization "
+        f"Variational Deep Ritz C0 direct nonlinear optimization "
         f"({total_adam_epochs} Adam epochs, learning rate: {lr_begin} to {lr_finish})."
     )
     domains_data = tm.train_adam(

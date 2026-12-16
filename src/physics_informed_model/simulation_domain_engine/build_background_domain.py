@@ -1,7 +1,7 @@
 from simulation_domain_engine.material_domain.material_domain import MaterialDomain
 
 
-def build_background_domain(self, domain_name="background", training_config=None, network_config=None):
+def build_background_domain(self, domain_name="background", training_config=None):
     if self.background_domain in self.domains_list:
         self.domains_list.remove(self.background_domain)
 
@@ -24,15 +24,10 @@ def build_background_domain(self, domain_name="background", training_config=None
     bg_domain.physics_config.coercive = [0.0, 0.0]
     bg_domain.physics_config.current = 0.0
     bg_domain.training_config.number_of_interior_points = 4000
-    bg_domain.training_config.number_of_surface_points = 0
 
     if training_config is not None:
         for key, value in vars(training_config).items():
             setattr(bg_domain.training_config, key, value)
-
-    if network_config is not None:
-        for key, value in vars(network_config).items():
-            setattr(bg_domain.network_config, key, value)
 
     bg_domain.build_domain()
 

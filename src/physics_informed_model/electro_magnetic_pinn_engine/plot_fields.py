@@ -26,7 +26,7 @@ def plot_fields(pinn_instance, resolution=180, save_path=None, show=False, figsi
     eval_pts = torch.tensor(
         np.column_stack((X_grid.ravel(), Y_grid.ravel())),
         dtype=torch.float32, device=device
-    ).requires_grad_(True)
+    )
 
     A_z_np, B_x_np, B_y_np = pinn_instance.evaluate_fields(eval_pts, return_numpy=True)
 

@@ -8,7 +8,7 @@ def train_lbfgs(training_manager_instance, domains_data, max_iter=300, lr=1.0):
     model.train()
 
     optimizer_lbfgs = optim.LBFGS(
-        model.networks.parameters(),
+        model.parameters(),
         lr=float(lr),
         max_iter=int(max_iter),
         history_size=50,
@@ -29,7 +29,7 @@ def train_lbfgs(training_manager_instance, domains_data, max_iter=300, lr=1.0):
             bd = training_manager_instance.get_loss_breakdown()
             print(
                 f"L-BFGS eval {step_counter[0]:04d} | total = {bd['total']:+.4e} | "
-                f"energy = {bd['variational_energy']:+.4e} | interface_Az = {bd['interface_Az']:.2e}"
+                f"energy = {bd['variational_energy']:+.4e} | boundary = {bd['boundary_loss']:.2e}"
             )
         return loss
 
@@ -38,6 +38,6 @@ def train_lbfgs(training_manager_instance, domains_data, max_iter=300, lr=1.0):
     bd = training_manager_instance.get_loss_breakdown()
     print(
         f"L-BFGS refinement finished ({step_counter[0]} evaluations, {elapsed:.2f} s) | "
-        f"final energy = {bd['variational_energy']:+.4e} | interface_Az = {bd['interface_Az']:.2e}."
+        f"final energy = {bd['variational_energy']:+.4e} | boundary = {bd['boundary_loss']:.2e}."
     )
     return domains_data

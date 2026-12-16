@@ -1,8 +1,7 @@
 import torch
-from architectures.variational_xpinn_architecture import VariationalXPINNArchitecture
+from architectures.variational_pinn_architecture import VariationalPINNArchitecture
 from training_engine.training_manager import TrainingManager
 from physics_domain.physical_equations.variational_energy_loss import VariationalEnergyLoss
-from physics_domain.physical_equations.interface_loss import InterfaceLoss
 from physics_domain.collocation_sampler import CollocationSampler
 from training_visualizer.training_visualizer import TrainingVisualizer
 
@@ -50,8 +49,7 @@ def _build_system(pinn_instance):
                 bg_dom = sim_domain.background_domain
                 sim_domain.build_background_domain(
                     domain_name=getattr(bg_dom, "domain_name", "background"),
-                    training_config=bg_dom.training_config,
-                    network_config=bg_dom.network_config
+                    training_config=bg_dom.training_config
                 )
         else:
             sim_domain.apply_auto_scale()
@@ -59,19 +57,18 @@ def _build_system(pinn_instance):
     sim_domain.validate_non_overlapping_domains()
     pinn_instance.computation_device = torch.device("cuda")
     _move_domain_geometry_to_device(sim_domain, pinn_instance.computation_device)
-    print(f"Variational physics system initialized on GPU: {torch.cuda.get_device_name(0)}.")
+    print(f"Variational C0 physics system initialized on GPU: {torch.cuda.get_device_name(0)}.")
 
     pinn_instance.collocation_sampler_instance = CollocationSampler(
         electro_magnetic_pinn=pinn_instance,
         device=pinn_instance.computation_device
     )
 
-    pinn_instance.pinn_architecture_instance = VariationalXPINNArchitecture(
+    pinn_instance.pinn_architecture_instance = VariationalPINNArchitecture(
         electro_magnetic_pinn=pinn_instance
     ).to(pinn_instance.computation_device)
 
     pinn_instance.variational_energy_loss_instance = VariationalEnergyLoss(electro_magnetic_pinn=pinn_instance)
-    pinn_instance.interface_loss_instance = InterfaceLoss(electro_magnetic_pinn=pinn_instance)
 
     pinn_instance.visualizer_instance = None
     if pinn_instance.visualization_config.active:

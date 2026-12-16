@@ -2,9 +2,7 @@ import copy
 import io
 import pickle
 from pathlib import Path
-from types import SimpleNamespace
 import torch
-import torch.nn as nn
 
 from simulation_domain_engine.material_domain.material_domain import MaterialDomain
 
@@ -30,7 +28,7 @@ def resolve_checkpoint_filepath(filepath=None):
     default_dir = root_dir / "checkpoints"
 
     if filepath is None:
-        return default_dir / "variational_pinn_checkpoint.pkl"
+        return default_dir / "variational_c0_checkpoint.pkl"
 
     path_obj = Path(filepath)
 
@@ -50,34 +48,6 @@ def _copy_namespace(src_ns, dst_ns):
         setattr(dst_ns, key, copy.deepcopy(val))
 
 
-def _infer_network_config_from_state_dict(state_dict, prefix, net_key):
-    b_key = f"B_matrix_{net_key}"
-    has_fourier = b_key in state_dict
-    mapping_size = int(state_dict[b_key].shape[0]) if has_fourier else 32
-
-    weight_indices = []
-    full_prefix = f"{prefix}.{net_key}."
-    for k in state_dict.keys():
-        if k.startswith(full_prefix) and k.endswith(".weight"):
-            parts = k[len(full_prefix):].split(".")
-            if parts[0].isdigit():
-                weight_indices.append(int(parts[0]))
-    weight_indices.sort()
-
-    hidden_layers = max(len(weight_indices) - 1, 1)
-    first_w_key = f"{full_prefix}{weight_indices[0]}.weight"
-    hidden_neurons = int(state_dict[first_w_key].shape[0])
-
-    return SimpleNamespace(
-        hidden_layers=hidden_layers,
-        hidden_neurons=hidden_neurons,
-        activation_function=nn.SiLU(),
-        fourier_features=has_fourier,
-        fourier_sigma=1.0,
-        fourier_mapping_size=mapping_size,
-    )
-
-
 def _restore_domains_from_specs(sim, domains_specs):
     sim.domains_list = []
     sim.background_domain = None
@@ -95,7 +65,6 @@ def _restore_domains_from_specs(sim, domains_specs):
         _copy_namespace(spec.get("geometry_config"), dom.geometry_config)
         _copy_namespace(spec.get("physics_config"), dom.physics_config)
         _copy_namespace(spec.get("training_config"), dom.training_config)
-        _copy_namespace(spec.get("network_config"), dom.network_config)
         dom.build_domain()
         sim.add_material_domain(dom)
         if spec.get("domain_id") is not None:
@@ -108,8 +77,7 @@ def _restore_domains_from_specs(sim, domains_specs):
         bg_spec = bg_specs[0]
         bg_dom = sim.build_background_domain(
             domain_name=bg_spec.get("domain_name", "background"),
-            training_config=bg_spec.get("training_config"),
-            network_config=bg_spec.get("network_config"),
+            training_config=bg_spec.get("training_config")
         )
         if bg_spec.get("physics_config") is not None:
             _copy_namespace(bg_spec.get("physics_config"), bg_dom.physics_config)
@@ -117,47 +85,6 @@ def _restore_domains_from_specs(sim, domains_specs):
             bg_dom.domain_id = int(bg_spec["domain_id"])
     else:
         sim.build_background_domain()
-
-
-def _restore_legacy_domains_from_state_dict(sim, state_dict):
-    net_keys = []
-    for k in state_dict.keys():
-        if k.startswith("networks.") and k.endswith(".weight"):
-            nk = k.split(".")[1]
-            if nk not in net_keys:
-                net_keys.append(nk)
-
-    domain_keys = [k for k in net_keys if k != "background"]
-    domain_keys.sort(key=lambda x: int(x.split("_")[1]) if x.startswith("domain_") and x.split("_")[1].isdigit() else 0)
-
-    x_min, x_max = sim.x_boundaries_tuple
-    y_min, y_max = sim.y_boundaries_tuple
-    dx = (x_max - x_min) * 0.01
-    dy = (y_max - y_min) * 0.01
-
-    sim.domains_list = []
-    sim.background_domain = None
-
-    for idx, dk in enumerate(domain_keys):
-        dom = MaterialDomain(domain_name=dk, simulation_domain=sim)
-        x0 = x_min + (idx + 1) * dx * 2.0
-        y0 = y_min + dy * 2.0
-        dom.geometry_config.outline = [
-            [x0, y0],
-            [x0 + dx, y0],
-            [x0 + dx, y0 + dy],
-            [x0, y0 + dy],
-        ]
-        dom.network_config = _infer_network_config_from_state_dict(state_dict, "networks", dk)
-        dom.build_domain()
-        sim.add_material_domain(dom)
-        if dk.startswith("domain_") and dk.split("_")[1].isdigit():
-            dom.domain_id = int(dk.split("_")[1])
-
-    bg_net_cfg = None
-    if "background" in net_keys:
-        bg_net_cfg = _infer_network_config_from_state_dict(state_dict, "networks", "background")
-    sim.build_background_domain(network_config=bg_net_cfg)
 
 
 def load_checkpoint(pinn_instance, filepath=None):
@@ -181,6 +108,8 @@ def load_checkpoint(pinn_instance, filepath=None):
     with open(path, "rb") as f:
         checkpoint_data = _DeviceUnpickler(f, map_location=target_device).load()
 
+    if "network_config" in checkpoint_data and checkpoint_data["network_config"] is not None:
+        pinn_instance.network_config = checkpoint_data["network_config"]
     if "sampler_config" in checkpoint_data:
         pinn_instance.sampler_config = checkpoint_data["sampler_config"]
     if "training_config" in checkpoint_data:
@@ -210,9 +139,6 @@ def load_checkpoint(pinn_instance, filepath=None):
         domains_specs = checkpoint_data.get("domains_specs")
         if domains_specs:
             _restore_domains_from_specs(sim, domains_specs)
-            pinn_instance.pinn_architecture_instance = None
-        elif len(sim.domains_list) == 0 and checkpoint_data.get("model_state_dict"):
-            _restore_legacy_domains_from_state_dict(sim, checkpoint_data["model_state_dict"])
             pinn_instance.pinn_architecture_instance = None
 
     if pinn_instance.pinn_architecture_instance is None:
@@ -246,7 +172,6 @@ def load_checkpoint(pinn_instance, filepath=None):
         vis.energy_history = checkpoint_data.get("energy_history", [])
         vis.coenergy_history = checkpoint_data.get("coenergy_history", [])
         vis.source_work_history = checkpoint_data.get("source_work_history", [])
-        vis.az_loss_history = checkpoint_data.get("az_loss_history", [])
         vis.bc_loss_history = checkpoint_data.get("bc_loss_history", [])
 
     print(f"Checkpoint successfully loaded from: {path}")
