@@ -54,6 +54,8 @@ def _build_system(pinn_instance):
         else:
             sim_domain.apply_auto_scale()
 
+    for domain in sim_domain.domains_list:
+        domain._compute_current_density()
     sim_domain.validate_non_overlapping_domains()
     pinn_instance.computation_device = torch.device("cuda")
     _move_domain_geometry_to_device(sim_domain, pinn_instance.computation_device)

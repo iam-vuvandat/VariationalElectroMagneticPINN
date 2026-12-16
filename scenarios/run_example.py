@@ -51,6 +51,7 @@ def main():
         ]
     )
     coil_left.physics_config.current = 1500.0
+    coil_left.build_domain()
     coil_left.training_config.number_of_interior_points = 2000
 
     coil_right = sim.create_material_domain(
@@ -64,6 +65,7 @@ def main():
         ]
     )
     coil_right.physics_config.current = -1500.0
+    coil_right.build_domain()
     coil_right.training_config.number_of_interior_points = 2000
 
     bg = sim.build_background_domain()
