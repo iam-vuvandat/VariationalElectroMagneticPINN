@@ -38,48 +38,57 @@ def save_frame(visualizer_instance, epoch, loss_value, domains_data, loss_breakd
         outputs=Az_star,
         inputs=eval_points,
         grad_outputs=torch.ones_like(Az_star),
-        create_graph=True
+        create_graph=False
     )[0]
 
-    A_z_phys = Az_star * sim_domain.A0
-    B_x_phys = grad_star[:, 1:2] * sim_domain.A0
-    B_y_phys = -grad_star[:, 0:1] * sim_domain.A0
-    B_mag_all = torch.sqrt(B_x_phys ** 2 + B_y_phys ** 2 + 1e-16)
-
     with torch.no_grad():
-        phys_props = sim_domain.evaluate_global_physical_properties(eval_points.detach())
+        A_z_phys = Az_star * sim_domain.A0
+        B_x_phys = grad_star[:, 1:2] * sim_domain.A0
+        B_y_phys = -grad_star[:, 0:1] * sim_domain.A0
+        B_mag_all = torch.sqrt(B_x_phys ** 2 + B_y_phys ** 2 + 1e-16)
+
+        phys_props = sim_domain.evaluate_global_physical_properties(eval_points)
         mat_id = phys_props["material_classification"].view(-1)
 
-    nu_phys_all = torch.full((eval_points.shape[0], 1), VACUUM_RELUCTIVITY, device=computation_device)
-    energy_density_all = torch.zeros((eval_points.shape[0], 1), device=computation_device)
+        nu_phys_all = torch.full((eval_points.shape[0], 1), VACUUM_RELUCTIVITY, device=computation_device)
+        energy_density_all = torch.zeros((eval_points.shape[0], 1), device=computation_device)
 
-    for domain in sim_domain.domains_list:
-        d_id = domain.domain_id
-        mask_flat = (mat_id == float(d_id))
-        if mask_flat.any():
-            sub_pts = eval_points[mask_flat]
-            sub_Az_star = Az_star[mask_flat]
-            sub_B_mag = B_mag_all[mask_flat]
+        for domain in sim_domain.domains_list:
+            d_id = domain.domain_id
+            mask_flat = (mat_id == float(d_id))
+            if mask_flat.any():
+                sub_pts = eval_points[mask_flat]
+                sub_Az_star = Az_star[mask_flat]
+                sub_grad = grad_star[mask_flat]
+                sub_B_mag = B_mag_all[mask_flat]
 
-            if getattr(domain.physics_config, 'is_nonlinear', False):
-                nu_dom = domain.evaluate_reluctivity(sub_pts, B_magnitude_tensor=sub_B_mag, is_nonlinear=True).to(computation_device)
-            else:
-                nu_dom = domain.evaluate_reluctivity(sub_pts, is_nonlinear=False).to(computation_device)
+                if getattr(domain.physics_config, 'is_nonlinear', False):
+                    nu_dom = domain.evaluate_reluctivity(sub_pts, B_magnitude_tensor=sub_B_mag, is_nonlinear=True).to(computation_device)
+                else:
+                    nu_dom = domain.evaluate_reluctivity(sub_pts, is_nonlinear=False).to(computation_device)
 
-            hx_dom, hy_dom = domain.evaluate_magnetization_vector(sub_pts)
-            hx_dom, hy_dom = hx_dom.to(computation_device), hy_dom.to(computation_device)
-            jz_dom = domain.evaluate_current_density(sub_pts).to(computation_device)
+                hx_dom, hy_dom = domain.evaluate_magnetization_vector(sub_pts)
+                hx_dom, hy_dom = hx_dom.to(computation_device), hy_dom.to(computation_device)
+                jz_dom = domain.evaluate_current_density(sub_pts).to(computation_device)
 
-            e_dens_star, _, _ = energy_evaluator.compute_pointwise_energy_terms(
-                xy=sub_pts, A_z_star=sub_Az_star, domain=domain, J_z=jz_dom, H_cx=hx_dom, H_cy=hy_dom
-            )
+                Bx_sub_star = sub_grad[:, 1:2] * sim_domain.L0
+                By_sub_star = -sub_grad[:, 0:1] * sim_domain.L0
+                w_mag_phys = domain.evaluate_coenergy_density(sub_pts, B_magnitude_tensor=sub_B_mag).to(computation_device)
+                w_mag_star = w_mag_phys / energy_evaluator.E0
 
-            nu_phys_all[mask_flat] = nu_dom.detach()
-            energy_density_all[mask_flat] = e_dens_star.detach()
+                H_cx_star = hx_dom / sim_domain.H0
+                H_cy_star = hy_dom / sim_domain.H0
+                J_z_star = (jz_dom * sim_domain.L0) / sim_domain.H0
 
-    A_z_numpy = A_z_phys.detach().cpu().numpy().reshape(visualizer_instance.resolution, visualizer_instance.resolution)
-    B_x_numpy = B_x_phys.detach().cpu().numpy().reshape(visualizer_instance.resolution, visualizer_instance.resolution)
-    B_y_numpy = B_y_phys.detach().cpu().numpy().reshape(visualizer_instance.resolution, visualizer_instance.resolution)
+                source_work_star = J_z_star * sub_Az_star + (H_cx_star * Bx_sub_star + H_cy_star * By_sub_star)
+                e_dens_star = w_mag_star - source_work_star
+
+                nu_phys_all[mask_flat] = nu_dom
+                energy_density_all[mask_flat] = e_dens_star
+
+    A_z_numpy = A_z_phys.cpu().numpy().reshape(visualizer_instance.resolution, visualizer_instance.resolution)
+    B_x_numpy = B_x_phys.cpu().numpy().reshape(visualizer_instance.resolution, visualizer_instance.resolution)
+    B_y_numpy = B_y_phys.cpu().numpy().reshape(visualizer_instance.resolution, visualizer_instance.resolution)
     B_mag_numpy = np.sqrt(B_x_numpy ** 2 + B_y_numpy ** 2)
     mu_r_numpy = (VACUUM_RELUCTIVITY / torch.clamp(nu_phys_all, min=1e-6)).cpu().numpy().reshape(visualizer_instance.resolution, visualizer_instance.resolution)
     energy_numpy = energy_density_all.cpu().numpy().reshape(visualizer_instance.resolution, visualizer_instance.resolution)
