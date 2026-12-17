@@ -25,7 +25,8 @@ class MaterialDomain:
 
         self.geometry_config = SimpleNamespace(
             outline=None,
-            holes=None
+            holes=None,
+            use_in_sdf_features=True
         )
 
         self.physics_config = SimpleNamespace(

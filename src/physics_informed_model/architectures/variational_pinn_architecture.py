@@ -39,6 +39,7 @@ class VariationalPINNArchitecture(nn.Module):
         num_mat_domains = sum(
             1 for d in sim_domain.domains_list
             if getattr(d, 'domain_name', '') != 'background'
+            and bool(getattr(getattr(d, 'geometry_config', None), 'use_in_sdf_features', True))
         )
         if getattr(self.network_config, 'use_sdf_features', False) and num_mat_domains > 0:
             sdf_mode = str(getattr(self.network_config, 'sdf_feature_mode', 'both')).lower()

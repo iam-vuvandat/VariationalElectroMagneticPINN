@@ -59,6 +59,7 @@ def _compute_sdf_features(sim_domain, xy, sdf_mode="both"):
     mat_domains = [
         d for d in sim_domain.domains_list
         if getattr(d, 'domain_name', '') != 'background'
+        and bool(getattr(getattr(d, 'geometry_config', None), 'use_in_sdf_features', True))
     ]
     if not mat_domains:
         return None

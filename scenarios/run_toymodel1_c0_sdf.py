@@ -32,6 +32,7 @@ def main():
     yoke_outline = [[-0.06, -0.03], [0.06, -0.03], [0.06, 0.0], [-0.06, 0.0]]
     magnet_left_outline = [[-0.05, 0.0], [-0.005, 0.0], [-0.005, 0.018], [-0.05, 0.018]]
     magnet_right_outline = [[0.005, 0.0], [0.05, 0.0], [0.05, 0.018], [0.005, 0.018]]
+    near_air_outline = [[-0.075, -0.045], [0.075, -0.045], [0.075, 0.045], [-0.075, 0.045]]
 
     pinn_model = ElectroMagneticPINN()
     sim_domain = pinn_model.simulation_domain_engine_instance
@@ -54,14 +55,15 @@ def main():
     pinn_model.network_config.hidden_neurons = 128
     pinn_model.network_config.activation_function = nn.Tanh()
     pinn_model.network_config.fourier_features = True
-    pinn_model.network_config.fourier_mode = "gaussian"
-    pinn_model.network_config.fourier_sigma = 1.2
+    pinn_model.network_config.fourier_mode = "tensor_product"
+    pinn_model.network_config.fourier_harmonics = 3
+    pinn_model.network_config.fourier_sigma = 0.6
     pinn_model.network_config.fourier_mapping_size = 128
     pinn_model.network_config.use_sdf_features = True
     pinn_model.network_config.sdf_feature_mode = "both"
 
-    pinn_model.sampler_config.dynamic_resampling = False
-    pinn_model.sampler_config.resample_interval = 500
+    pinn_model.sampler_config.dynamic_resampling = True
+    pinn_model.sampler_config.resample_interval = 250
 
     pinn_model.visualization_config.active = True
     pinn_model.visualization_config.update_interval = 500
@@ -144,9 +146,21 @@ def main():
     magnet_right.training_config.number_of_interior_points = 5000
     magnet_right.build_domain()
 
+    near_air = sim_domain.create_material_domain(
+        domain_name="near_air",
+        material_name="air",
+        outline=near_air_outline,
+        holes=[yoke_outline, magnet_left_outline, magnet_right_outline],
+    )
+    near_air.geometry_config.use_in_sdf_features = False
+    near_air.physics_config.is_nonlinear = False
+    near_air.training_config.energy_weight = 1.0
+    near_air.training_config.number_of_interior_points = 15000
+    near_air.build_domain()
+
     bg_domain = sim_domain.build_background_domain(domain_name="background")
     bg_domain.training_config.energy_weight = 1.0
-    bg_domain.training_config.number_of_interior_points = 20000
+    bg_domain.training_config.number_of_interior_points = 12000
 
     pinn_model.update_electromagnetic_pinn()
     pinn_model.display_training_points_count()
