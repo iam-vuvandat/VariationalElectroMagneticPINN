@@ -95,6 +95,32 @@ def execute_training_process(pinn_instance):
                 lr_finish=fpi_lr_finish
             )
 
+        if getattr(t_cfg, 'enable_lbfgs_refinement', False):
+            lbfgs_iters = int(getattr(t_cfg, 'lbfgs_max_iter', 300))
+            lbfgs_lr = float(getattr(t_cfg, 'lbfgs_lr', 1.0))
+            print(f"Stage 2: L-BFGS variational refinement ({lbfgs_iters} max iterations, lr = {lbfgs_lr}).")
+            domains_data = tm.train_lbfgs(domains_data=domains_data, max_iter=lbfgs_iters, lr=lbfgs_lr)
+
+            post_lbfgs_step = int(getattr(pinn_instance, 'current_fpi_step', 0)) + 1
+            pinn_instance.current_fpi_step = post_lbfgs_step
+            if tracker is not None:
+                tracker.snapshot_before_fpi_step()
+            fit_metrics = fit_nu_network_step(pinn_instance, domains_data, f_iter=post_lbfgs_step)
+            if tracker is not None:
+                eval_rec = tracker.evaluate_after_fpi_step(f_iter=post_lbfgs_step, fit_metrics=fit_metrics)
+                print(
+                    f"Stage 2 [Post-LBFGS nu sync] | alpha = {fit_metrics['alpha']:.2f} | "
+                    f"FPI_rel_L2(mu_r) = {eval_rec['fpi_rel_l2_mu']:.3e} | "
+                    f"FPI_rel_L2(nu*) = {eval_rec['fpi_rel_l2_nu']:.3e} | "
+                    f"net_fit_L2(nu*) = {eval_rec['net_rel_l2_nu']:.3e}"
+                )
+            else:
+                print(
+                    f"Stage 2 [Post-LBFGS nu sync] | alpha = {fit_metrics['alpha']:.2f} | "
+                    f"max_nu_diff = {fit_metrics['max_nu_diff']:.3e} | "
+                    f"net_fit_L2(nu*) = {fit_metrics['max_net_rel_l2_nu']:.3e}"
+                )
+
         if tracker is not None:
             tracker.evaluate_against_bh_reference()
     else:
@@ -112,11 +138,11 @@ def execute_training_process(pinn_instance):
             lr_finish=lr_finish
         )
 
-    if getattr(t_cfg, 'enable_lbfgs_refinement', False):
-        lbfgs_iters = int(getattr(t_cfg, 'lbfgs_max_iter', 300))
-        lbfgs_lr = float(getattr(t_cfg, 'lbfgs_lr', 1.0))
-        print(f"Stage 2: L-BFGS variational refinement ({lbfgs_iters} max iterations, lr = {lbfgs_lr}).")
-        tm.train_lbfgs(domains_data=domains_data, max_iter=lbfgs_iters, lr=lbfgs_lr)
+        if getattr(t_cfg, 'enable_lbfgs_refinement', False):
+            lbfgs_iters = int(getattr(t_cfg, 'lbfgs_max_iter', 300))
+            lbfgs_lr = float(getattr(t_cfg, 'lbfgs_lr', 1.0))
+            print(f"Stage 2: L-BFGS variational refinement ({lbfgs_iters} max iterations, lr = {lbfgs_lr}).")
+            domains_data = tm.train_lbfgs(domains_data=domains_data, max_iter=lbfgs_iters, lr=lbfgs_lr)
 
     if pinn_instance.visualizer_instance:
         pinn_instance.visualizer_instance.generate_animations()

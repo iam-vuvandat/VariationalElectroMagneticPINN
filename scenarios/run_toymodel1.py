@@ -38,7 +38,7 @@ plt.rcParams.update({
 def main():
     output_dir = Path(parent_directory) / "figure_variational_c0_simulation"
     output_dir.mkdir(parents=True, exist_ok=True)
-    checkpoint_name = "toymodel1_variational_c0"
+    checkpoint_name = "toymodel1_variational_c0_fpi_physics"
 
     yoke_outline = [[-0.06, -0.03], [0.06, -0.03], [0.06, 0.0], [-0.06, 0.0]]
     magnet_left_outline = [[-0.05, 0.0], [-0.005, 0.0], [-0.005, 0.018], [-0.05, 0.018]]
@@ -50,7 +50,7 @@ def main():
     magnet_material_name = "NdFe30"
     yoke_material_name = "steel_1008"
 
-    print("[1/4] VARIATIONAL C0 CONTINUOUS PINN & GEOMETRY SETUP")
+    print("[1/4] VARIATIONAL C0 CONTINUOUS PINN & FPI PHYSICS-FIRST SETUP")
     pinn_model = ElectroMagneticPINN()
     sim_domain = pinn_model.simulation_domain_engine_instance
 
@@ -124,15 +124,33 @@ def main():
     pinn_model.training_config.adam_learning_rate = 3e-4
     pinn_model.training_config.adam_eta_min = 3e-6
     pinn_model.training_config.lr_scheduler_type = "exponential"
-    pinn_model.training_config.number_of_adam_epochs = 12000
+    pinn_model.training_config.number_of_adam_epochs = 20000
     pinn_model.training_config.enable_lbfgs_refinement = True
-    pinn_model.training_config.lbfgs_max_iter = 500
+    pinn_model.training_config.lbfgs_max_iter = 1000
     pinn_model.training_config.lbfgs_lr = 1.0
     pinn_model.training_config.energy_convergence_tol = 1e-8
     pinn_model.training_config.energy_patience = 1000
     pinn_model.training_config.grad_clip_max_norm = 1.0
     pinn_model.training_config.max_non_finite_streak = 5
     pinn_model.training_config.adam_log_interval = 100
+
+    pinn_model.training_config.enable_linear_warmup_stage = True
+    pinn_model.training_config.enable_nonlinear_adaptation_stage = True
+    pinn_model.training_config.linear_warmup_epochs_ratio = 0.3
+    pinn_model.training_config.fpi_outer_iterations = 20
+    pinn_model.training_config.fpi_initial_alpha_damping = 1.0
+    pinn_model.training_config.fpi_alpha_damping = 0.2
+    pinn_model.training_config.fpi_tolerance = 1e-6
+    pinn_model.training_config.fpi_net_fit_tolerance = 5e-3
+    pinn_model.training_config.fpi_convergence_metric = "mu_r"
+    pinn_model.training_config.enable_fpi_l2_evaluation = True
+    pinn_model.training_config.fpi_eval_points_per_domain = 4000
+    pinn_model.training_config.pretrain_nu_epochs = 500
+    pinn_model.training_config.pretrain_nu_lr = 1e-2
+    pinn_model.training_config.fit_nu_epochs = 500
+    pinn_model.training_config.fit_nu_lr = 3e-3
+    pinn_model.training_config.fpi_lr_begin = 3e-4
+    pinn_model.training_config.fpi_lr_finish = 1e-5
 
     iron_yoke = sim_domain.create_material_domain(
         domain_name="iron_yoke",
@@ -146,7 +164,14 @@ def main():
     iron_yoke.physics_config.is_nonlinear = True
     iron_yoke.training_config.energy_weight = 1.0
     iron_yoke.training_config.sampling_density_multiplier = 1.0
-    iron_yoke.training_config.number_of_interior_points = 8000
+    iron_yoke.training_config.number_of_interior_points = 12000
+    iron_yoke.nu_network_config.architecture_type = "mlp"
+    iron_yoke.nu_network_config.hidden_layers = 3
+    iron_yoke.nu_network_config.hidden_neurons = 64
+    iron_yoke.nu_network_config.activation_function = nn.SiLU()
+    iron_yoke.nu_network_config.fourier_features = False
+    iron_yoke.nu_network_config.fourier_sigma = 1.0
+    iron_yoke.nu_network_config.fourier_mapping_size = 32
     iron_yoke.build_domain()
 
     magnet_left = sim_domain.create_material_domain(
@@ -158,7 +183,7 @@ def main():
     magnet_left.physics_config.is_nonlinear = False
     magnet_left.training_config.energy_weight = 1.0
     magnet_left.training_config.sampling_density_multiplier = 1.0
-    magnet_left.training_config.number_of_interior_points = 3500
+    magnet_left.training_config.number_of_interior_points = 6000
     magnet_left.build_domain()
 
     magnet_right = sim_domain.create_material_domain(
@@ -170,13 +195,13 @@ def main():
     magnet_right.physics_config.is_nonlinear = False
     magnet_right.training_config.energy_weight = 1.0
     magnet_right.training_config.sampling_density_multiplier = 1.0
-    magnet_right.training_config.number_of_interior_points = 3500
+    magnet_right.training_config.number_of_interior_points = 6000
     magnet_right.build_domain()
 
     bg_domain = sim_domain.build_background_domain(domain_name="background")
     bg_domain.training_config.energy_weight = 1.0
     bg_domain.training_config.sampling_density_multiplier = 1.0
-    bg_domain.training_config.number_of_interior_points = 15000
+    bg_domain.training_config.number_of_interior_points = 24000
 
     pinn_model.update_electromagnetic_pinn()
 
@@ -188,9 +213,9 @@ def main():
         show=True
     )
 
-    print("\n[3/4] EXECUTING VARIATIONAL C0 TRAINING / CHECKPOINT LOADING")
+    print("\n[3/4] EXECUTING VARIATIONAL C0 FPI TRAINING / CHECKPOINT LOADING")
     if re_train_pinn:
-        print("[*] re_train_pinn = True: Training Variational C0 model...")
+        print("[*] re_train_pinn = True: Training Variational C0 FPI model...")
         pinn_model.execute_training_process()
         print(f"[*] Saving PINN checkpoint: '{checkpoint_name}'...")
         pinn_model.save_checkpoint(checkpoint_name)

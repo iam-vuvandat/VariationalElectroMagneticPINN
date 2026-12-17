@@ -56,7 +56,8 @@ class VariationalEnergyLoss:
         if net_key not in arch.nu_networks:
             return None
 
-        return arch.forward_nu_network(net_key, xy)
+        with torch.no_grad():
+            return arch.forward_nu_network(net_key, xy).detach()
 
     def compute_pointwise_energy_terms(self, xy, A_z_star, domain, J_z, H_cx, H_cy):
         grad_Az = torch.autograd.grad(
