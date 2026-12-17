@@ -22,6 +22,8 @@ class VariationalXPINNArchitecture(nn.Module):
         self.nu_networks = nn.ModuleDict()
         self.domain_map = {}
         self.key_alias_map = {}
+        self.nu_domain_map = {}
+        self.nu_key_alias_map = {}
 
         self.domain_count = sim_domain.get_domain_count()
         for domain in sim_domain.domains_list:
@@ -41,6 +43,10 @@ class VariationalXPINNArchitecture(nn.Module):
 
             is_nonlinear = bool(getattr(domain.physics_config, "is_nonlinear", False))
             if net_key != "background" and is_nonlinear:
+                self.nu_domain_map[net_key] = domain
+                self.nu_key_alias_map[net_key] = net_key
+                if d_name:
+                    self.nu_key_alias_map[d_name] = net_key
                 nu_config = getattr(
                     domain,
                     "nu_network_config",

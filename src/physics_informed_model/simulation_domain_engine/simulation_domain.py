@@ -132,12 +132,14 @@ class SimulationDomain:
     def build_background_domain(
         self,
         domain_name: str = "background",
-        training_config: Optional[Any] = None
+        training_config: Optional[Any] = None,
+        network_config: Optional[Any] = None
     ) -> MaterialDomain:
         return _build_bg_domain_fn.build_background_domain(
             self,
             domain_name=domain_name,
-            training_config=training_config
+            training_config=training_config,
+            network_config=network_config
         )
 
     def get_domain_count(self) -> int:

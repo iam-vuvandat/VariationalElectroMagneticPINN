@@ -106,7 +106,11 @@ class FPIConvergenceTracker:
         for net_key, pts_raw in self.eval_points_by_domain.items():
             domain = arch.nu_domain_map[net_key]
             pts = pts_raw.detach().clone().requires_grad_(True)
-            Az_star = arch(pts)
+            if hasattr(arch, 'forward_network'):
+                Az_star = arch.forward_network(net_key, pts)
+            else:
+                Az_star = arch(pts)
+
             grad_star = torch.autograd.grad(
                 outputs=Az_star,
                 inputs=pts,

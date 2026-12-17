@@ -17,7 +17,12 @@ class TrainingManager:
         self.base_learning_rate_adam = getattr(t_cfg, 'adam_learning_rate', 1e-3)
 
         model = self.electro_magnetic_pinn.pinn_architecture_instance
-        main_params = model.network.parameters() if hasattr(model, 'network') else model.parameters()
+        if hasattr(model, 'networks'):
+            main_params = model.networks.parameters()
+        elif hasattr(model, 'network'):
+            main_params = model.network.parameters()
+        else:
+            main_params = model.parameters()
 
         self.optimizer_adam = optim.Adam(
             main_params,

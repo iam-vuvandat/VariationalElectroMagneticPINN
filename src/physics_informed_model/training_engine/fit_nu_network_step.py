@@ -31,7 +31,11 @@ def fit_nu_network_step(pinn_instance, domains_data, f_iter):
         if pts.shape[0] == 0:
             continue
 
-        Az_star = arch(pts)
+        if hasattr(arch, 'forward_network'):
+            Az_star = arch.forward_network(net_key, pts)
+        else:
+            Az_star = arch(pts)
+
         grad_star = torch.autograd.grad(
             outputs=Az_star,
             inputs=pts,

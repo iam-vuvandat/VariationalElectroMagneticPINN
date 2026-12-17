@@ -29,7 +29,7 @@ def resolve_checkpoint_filepath(filepath=None):
     default_dir = root_dir / "checkpoints"
 
     if filepath is None:
-        return default_dir / "variational_c0_checkpoint.pkl"
+        return default_dir / "variational_xpinn_checkpoint.pkl"
 
     path_obj = Path(filepath)
 
@@ -66,6 +66,7 @@ def _restore_domains_from_specs(sim, domains_specs):
         _copy_namespace(spec.get("geometry_config"), dom.geometry_config)
         _copy_namespace(spec.get("physics_config"), dom.physics_config)
         _copy_namespace(spec.get("training_config"), dom.training_config)
+        _copy_namespace(spec.get("network_config"), dom.network_config)
         _copy_namespace(spec.get("nu_network_config"), dom.nu_network_config)
         dom.build_domain()
         sim.add_material_domain(dom)
@@ -79,7 +80,8 @@ def _restore_domains_from_specs(sim, domains_specs):
         bg_spec = bg_specs[0]
         bg_dom = sim.build_background_domain(
             domain_name=bg_spec.get("domain_name", "background"),
-            training_config=bg_spec.get("training_config")
+            training_config=bg_spec.get("training_config"),
+            network_config=bg_spec.get("network_config"),
         )
         if bg_spec.get("physics_config") is not None:
             _copy_namespace(bg_spec.get("physics_config"), bg_dom.physics_config)

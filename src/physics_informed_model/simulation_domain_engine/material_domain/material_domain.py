@@ -40,7 +40,20 @@ class MaterialDomain:
         self.training_config = SimpleNamespace(
             energy_weight=1.0,
             sampling_density_multiplier=1.0,
-            number_of_interior_points=2000
+            number_of_interior_points=2000,
+            number_of_surface_points=1200
+        )
+
+        self.network_config = SimpleNamespace(
+            architecture_type="mlp",
+            hidden_layers=4,
+            hidden_neurons=64,
+            activation_function=nn.Tanh(),
+            fourier_features=True,
+            fourier_mode="gaussian",
+            fourier_harmonics=2,
+            fourier_sigma=1.2,
+            fourier_mapping_size=128
         )
 
         self.nu_network_config = SimpleNamespace(
@@ -49,6 +62,8 @@ class MaterialDomain:
             hidden_neurons=32,
             activation_function=nn.SiLU(),
             fourier_features=False,
+            fourier_mode="gaussian",
+            fourier_harmonics=2,
             fourier_sigma=1.0,
             fourier_mapping_size=32
         )
