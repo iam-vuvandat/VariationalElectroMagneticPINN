@@ -211,7 +211,17 @@ def save_frame(visualizer_instance, epoch, loss_value, domains_data, loss_breakd
     axs[1, 2].set_title("|B| map")
     axs[1, 2].set_aspect("equal")
 
-    title_mode = "Weak-Form XPINN (ALM + FPI)" if is_multi_net else "Weak-Form C0 PINN (SDF + FPI)"
+    if is_multi_net:
+        title_mode = "Weak-Form XPINN (ALM + FPI)"
+    else:
+        n_cfg = getattr(pinn_instance, "network_config", None)
+        has_sdf = bool(getattr(n_cfg, "use_sdf_features", False))
+        has_ff = bool(getattr(n_cfg, "fourier_features", False))
+        if not has_sdf and not has_ff:
+            title_mode = "Weak-Form C0 PINN (Pure MLP + FPI)"
+        else:
+            title_mode = "Weak-Form C0 PINN (FPI)"
+
     fig.suptitle(f"{title_mode}: Step {epoch}", fontsize=15)
     plt.tight_layout(rect=[0, 0, 1, 0.95])
 

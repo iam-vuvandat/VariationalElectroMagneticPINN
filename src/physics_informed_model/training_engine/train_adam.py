@@ -33,7 +33,7 @@ def train_adam(
 
     base_lr = float(lr_begin) if lr_begin is not None else float(getattr(t_cfg, "adam_learning_rate", 1e-3))
     eta_min = float(lr_finish) if lr_finish is not None else float(getattr(t_cfg, "adam_eta_min", 1e-5))
-    sched_type = str(getattr(t_cfg, "lr_scheduler_type", "exponential")).lower()
+    sched_type = str(getattr(t_cfg, "lr_scheduler_type", "cosine")).lower()
     max_clip_norm = float(getattr(t_cfg, "grad_clip_max_norm", 1.0))
     max_non_finite_streak = int(getattr(t_cfg, "max_non_finite_streak", 5))
     log_interval = int(getattr(t_cfg, "adam_log_interval", 100))

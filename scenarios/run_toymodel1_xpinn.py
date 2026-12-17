@@ -4,7 +4,6 @@ os.environ["PYTORCH_CUDA_ALLOC_CONF"] = "expandable_segments:True"
 import sys
 import zipfile
 from pathlib import Path
-import matplotlib.pyplot as plt
 import torch
 import torch.nn as nn
 
@@ -26,9 +25,9 @@ from src.physics_informed_model.checkpoint_engine.save_checkpoint import resolve
 
 
 def main():
-    output_dir = Path(parent_directory) / "figure_variational_xpinn_alm"
+    output_dir = Path(parent_directory) / "figure_variational_pure_c0"
     output_dir.mkdir(parents=True, exist_ok=True)
-    checkpoint_name = "toymodel1_variational_xpinn_alm_fpi"
+    checkpoint_name = "toymodel1_variational_pure_c0_fpi"
 
     yoke_outline = [[-0.06, -0.03], [0.06, -0.03], [0.06, 0.0], [-0.06, 0.0]]
     magnet_left_outline = [[-0.05, 0.0], [-0.005, 0.0], [-0.005, 0.018], [-0.05, 0.018]]
@@ -50,8 +49,15 @@ def main():
     sim_domain.boundary.training_config.number_of_boundary_points = 2000
     sim_domain.boundary.training_config.boundary_loss_weight = 1.0
 
-    pinn_model.sampler_config.dynamic_resampling = False
-    pinn_model.sampler_config.resample_interval = 500
+    pinn_model.network_config.architecture_type = "mlp"
+    pinn_model.network_config.hidden_layers = 6
+    pinn_model.network_config.hidden_neurons = 256
+    pinn_model.network_config.activation_function = nn.Tanh()
+    pinn_model.network_config.fourier_features = False
+    pinn_model.network_config.use_sdf_features = False
+
+    pinn_model.sampler_config.dynamic_resampling = True
+    pinn_model.sampler_config.resample_interval = 50
 
     pinn_model.visualization_config.active = True
     pinn_model.visualization_config.update_interval = 500
@@ -70,20 +76,15 @@ def main():
 
     pinn_model.training_config.adam_learning_rate = 1e-3
     pinn_model.training_config.adam_eta_min = 1e-5
-    pinn_model.training_config.lr_scheduler_type = "exponential"
-    pinn_model.training_config.number_of_adam_epochs = 40000
-    pinn_model.training_config.enable_lbfgs_refinement = True
-    pinn_model.training_config.lbfgs_max_iter = 500
-    pinn_model.training_config.lbfgs_lr = 1.0
+    pinn_model.training_config.lr_scheduler_type = "cosine"
+    pinn_model.training_config.number_of_adam_epochs = 20000
+    pinn_model.training_config.enable_lbfgs_refinement = False
     pinn_model.training_config.grad_clip_max_norm = 1.0
     pinn_model.training_config.adam_log_interval = 100
 
-    pinn_model.training_config.alm_rho = 10.0
-    pinn_model.training_config.alm_update_interval = 500
-
     pinn_model.training_config.enable_linear_warmup_stage = True
     pinn_model.training_config.enable_nonlinear_adaptation_stage = True
-    pinn_model.training_config.linear_warmup_epochs_ratio = 0.5
+    pinn_model.training_config.linear_warmup_epochs_ratio = 0.4
     pinn_model.training_config.fpi_outer_iterations = 15
     pinn_model.training_config.fpi_initial_alpha_damping = 1.0
     pinn_model.training_config.fpi_alpha_damping = 0.25
@@ -99,15 +100,6 @@ def main():
     pinn_model.training_config.fpi_lr_begin = 3e-4
     pinn_model.training_config.fpi_lr_finish = 1e-5
 
-    def configure_subnet(dom, hidden_layers=4, hidden_neurons=64, sigma=1.2, mapping_size=128):
-        dom.network_config.hidden_layers = hidden_layers
-        dom.network_config.hidden_neurons = hidden_neurons
-        dom.network_config.activation_function = nn.Tanh()
-        dom.network_config.fourier_features = True
-        dom.network_config.fourier_mode = "gaussian"
-        dom.network_config.fourier_sigma = sigma
-        dom.network_config.fourier_mapping_size = mapping_size
-
     iron_yoke = sim_domain.create_material_domain(
         domain_name="iron_yoke",
         material_name="steel_1008",
@@ -117,9 +109,7 @@ def main():
     iron_yoke.physics_config.bh_interpolation = "cubic_spline"
     iron_yoke.physics_config.is_nonlinear = True
     iron_yoke.training_config.energy_weight = 1.0
-    iron_yoke.training_config.number_of_interior_points = 8000
-    iron_yoke.training_config.number_of_surface_points = 1600
-    configure_subnet(iron_yoke, hidden_layers=4, hidden_neurons=64, sigma=1.2)
+    iron_yoke.training_config.number_of_interior_points = 10000
     iron_yoke.nu_network_config.hidden_layers = 3
     iron_yoke.nu_network_config.hidden_neurons = 64
     iron_yoke.nu_network_config.activation_function = nn.SiLU()
@@ -134,9 +124,7 @@ def main():
     )
     magnet_left.physics_config.is_nonlinear = False
     magnet_left.training_config.energy_weight = 1.0
-    magnet_left.training_config.number_of_interior_points = 4000
-    magnet_left.training_config.number_of_surface_points = 1200
-    configure_subnet(magnet_left, hidden_layers=4, hidden_neurons=64, sigma=1.2)
+    magnet_left.training_config.number_of_interior_points = 5000
     magnet_left.build_domain()
 
     magnet_right = sim_domain.create_material_domain(
@@ -147,15 +135,12 @@ def main():
     )
     magnet_right.physics_config.is_nonlinear = False
     magnet_right.training_config.energy_weight = 1.0
-    magnet_right.training_config.number_of_interior_points = 4000
-    magnet_right.training_config.number_of_surface_points = 1200
-    configure_subnet(magnet_right, hidden_layers=4, hidden_neurons=64, sigma=1.2)
+    magnet_right.training_config.number_of_interior_points = 5000
     magnet_right.build_domain()
 
     bg_domain = sim_domain.build_background_domain(domain_name="background")
     bg_domain.training_config.energy_weight = 1.0
-    bg_domain.training_config.number_of_interior_points = 15000
-    configure_subnet(bg_domain, hidden_layers=5, hidden_neurons=128, sigma=1.2)
+    bg_domain.training_config.number_of_interior_points = 20000
 
     pinn_model.update_electromagnetic_pinn()
     pinn_model.display_training_points_count()
@@ -166,7 +151,7 @@ def main():
     else:
         pinn_model.load_checkpoint(checkpoint_name)
 
-    save_fig_path = output_dir / "variational_xpinn_alm_fields.png"
+    save_fig_path = output_dir / "variational_pure_c0_fields.png"
     pinn_model.plot_fields(resolution=200, save_path=str(save_fig_path), show=True)
     print(f"Saved field solution plot to: {save_fig_path}")
 

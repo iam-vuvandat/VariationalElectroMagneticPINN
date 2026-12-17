@@ -52,7 +52,7 @@ def _build_system(pinn_instance):
     sim_domain.validate_non_overlapping_domains()
     pinn_instance.computation_device = torch.device("cuda")
     _move_domain_geometry_to_device(sim_domain, pinn_instance.computation_device)
-    print(f"Weak-form C0 PINN (SDF-enhanced) system initialized on GPU: {torch.cuda.get_device_name(0)}.")
+    print(f"Weak-form C0 PINN (Pure MLP + FPI) system initialized on GPU: {torch.cuda.get_device_name(0)}.")
 
     pinn_instance.collocation_sampler_instance = CollocationSampler(
         electro_magnetic_pinn=pinn_instance,

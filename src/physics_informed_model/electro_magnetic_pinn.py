@@ -19,31 +19,31 @@ from checkpoint_engine.load_checkpoint import load_checkpoint
 class ElectroMagneticPINN:
     def __init__(self):
         self.network_config = SimpleNamespace(
-            architecture_type="modresnet",
-            hidden_layers=5,
-            hidden_neurons=128,
+            architecture_type="mlp",
+            hidden_layers=4,
+            hidden_neurons=64,
             activation_function=nn.Tanh(),
-            fourier_features=True,
+            fourier_features=False,
             fourier_mode="gaussian",
             fourier_harmonics=3,
-            fourier_sigma=1.2,
+            fourier_sigma=1.0,
             fourier_mapping_size=128,
-            use_sdf_features=True,
+            use_sdf_features=False,
             sdf_feature_mode="both"
         )
 
         self.sampler_config = SimpleNamespace(
-            dynamic_resampling=False,
-            resample_interval=200
+            dynamic_resampling=True,
+            resample_interval=50
         )
 
         self.training_config = SimpleNamespace(
             adam_learning_rate=1e-3,
             adam_eta_min=1e-5,
-            lr_scheduler_type="exponential",
+            lr_scheduler_type="cosine",
             number_of_adam_epochs=20000,
-            enable_lbfgs_refinement=True,
-            lbfgs_max_iter=500,
+            enable_lbfgs_refinement=False,
+            lbfgs_max_iter=300,
             lbfgs_lr=1.0,
             energy_convergence_tol=1e-7,
             energy_patience=500,
@@ -52,7 +52,7 @@ class ElectroMagneticPINN:
             adam_log_interval=100,
             enable_linear_warmup_stage=True,
             enable_nonlinear_adaptation_stage=True,
-            linear_warmup_epochs_ratio=0.5,
+            linear_warmup_epochs_ratio=0.4,
             fpi_outer_iterations=15,
             fpi_initial_alpha_damping=1.0,
             fpi_alpha_damping=0.25,
