@@ -16,22 +16,22 @@ ANSYS_FEM_HEX_COLORS = [
 
 def _evaluate_domain_reluctivity_for_plot(pinn_instance, model, sim_domain, domain, sub_pts, sub_B_mag, computation_device):
     t_cfg = getattr(pinn_instance, 'training_config', None)
-    use_fpi_net = (
+    use_fpi_energy = bool(getattr(t_cfg, 'enable_nonlinear_adaptation_stage', True))
+    if (
         bool(getattr(domain.physics_config, 'is_nonlinear', False))
         and getattr(domain, 'domain_name', '') != 'background'
-        and bool(getattr(t_cfg, 'enable_nonlinear_adaptation_stage', True))
         and hasattr(model, 'nu_networks')
-    )
-    if use_fpi_net:
+    ):
         net_key = f'domain_{domain.domain_id}'
         if net_key in model.nu_networks:
             nu_star_net = model.forward_nu_network(net_key, sub_pts)
-            return (nu_star_net * sim_domain.nu0).to(computation_device)
+            energy_nu_star = nu_star_net.to(computation_device) if use_fpi_energy else None
+            return (nu_star_net * sim_domain.nu0).to(computation_device), energy_nu_star
 
     if getattr(domain.physics_config, 'is_nonlinear', False):
-        return domain.evaluate_reluctivity(sub_pts, B_magnitude_tensor=sub_B_mag, is_nonlinear=True).to(computation_device)
+        return domain.evaluate_reluctivity(sub_pts, B_magnitude_tensor=sub_B_mag, is_nonlinear=True).to(computation_device), None
 
-    return domain.evaluate_reluctivity(sub_pts, is_nonlinear=False).to(computation_device)
+    return domain.evaluate_reluctivity(sub_pts, is_nonlinear=False).to(computation_device), None
 
 
 def save_frame(visualizer_instance, epoch, loss_value, domains_data, loss_breakdown=None):
@@ -83,7 +83,7 @@ def save_frame(visualizer_instance, epoch, loss_value, domains_data, loss_breakd
                 sub_grad = grad_star[mask_flat]
                 sub_B_mag = B_mag_all[mask_flat]
 
-                nu_dom = _evaluate_domain_reluctivity_for_plot(
+                nu_dom, nu_star_net = _evaluate_domain_reluctivity_for_plot(
                     pinn_instance=pinn_instance,
                     model=model,
                     sim_domain=sim_domain,
@@ -99,8 +99,12 @@ def save_frame(visualizer_instance, epoch, loss_value, domains_data, loss_breakd
 
                 Bx_sub_star = sub_grad[:, 1:2] * sim_domain.L0
                 By_sub_star = -sub_grad[:, 0:1] * sim_domain.L0
-                w_mag_phys = domain.evaluate_coenergy_density(sub_pts, B_magnitude_tensor=sub_B_mag).to(computation_device)
-                w_mag_star = w_mag_phys / energy_evaluator.E0
+                if nu_star_net is not None:
+                    B_sq_sub_star = Bx_sub_star ** 2 + By_sub_star ** 2
+                    w_mag_star = 0.5 * nu_star_net * B_sq_sub_star
+                else:
+                    w_mag_phys = domain.evaluate_coenergy_density(sub_pts, B_magnitude_tensor=sub_B_mag).to(computation_device)
+                    w_mag_star = w_mag_phys / energy_evaluator.E0
 
                 H_cx_star = hx_dom / sim_domain.H0
                 H_cy_star = hy_dom / sim_domain.H0

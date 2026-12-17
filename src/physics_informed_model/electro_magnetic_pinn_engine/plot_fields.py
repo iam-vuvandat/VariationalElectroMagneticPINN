@@ -18,15 +18,12 @@ def _evaluate_domain_mu_r_for_plot(pinn_instance, sim_domain, domain, pts_sub, b
         mu_val = float(getattr(domain.physics_config, 'relative_permeability', 1.0))
         return torch.full((pts_sub.shape[0],), mu_val, dtype=torch.float32, device=device)
 
-    t_cfg = getattr(pinn_instance, 'training_config', None)
     arch = getattr(pinn_instance, 'pinn_architecture_instance', None)
-    use_fpi_net = (
+    if (
         getattr(domain, 'domain_name', '') != 'background'
-        and bool(getattr(t_cfg, 'enable_nonlinear_adaptation_stage', True))
         and arch is not None
         and hasattr(arch, 'nu_networks')
-    )
-    if use_fpi_net:
+    ):
         net_key = f'domain_{domain.domain_id}'
         if net_key in arch.nu_networks:
             with torch.no_grad():

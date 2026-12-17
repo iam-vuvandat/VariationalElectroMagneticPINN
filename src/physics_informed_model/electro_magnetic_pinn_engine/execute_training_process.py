@@ -20,14 +20,14 @@ def execute_training_process(pinn_instance):
     lr_finish = float(getattr(t_cfg, 'adam_eta_min', 1e-6))
 
     has_nonlinear_nets = hasattr(arch, 'nu_networks') and len(arch.nu_networks) > 0
+    if has_nonlinear_nets:
+        for p in arch.nu_networks.parameters():
+            p.requires_grad_(False)
+        pretrain_nu_networks(pinn_instance, domains_data)
+
     enable_fpi = bool(getattr(t_cfg, 'enable_nonlinear_adaptation_stage', True)) and has_nonlinear_nets
 
     if enable_fpi:
-        for p in arch.nu_networks.parameters():
-            p.requires_grad_(False)
-
-        pretrain_nu_networks(pinn_instance, domains_data)
-
         if bool(getattr(t_cfg, 'enable_fpi_l2_evaluation', True)):
             pinn_instance.fpi_tracker_instance = FPIConvergenceTracker(pinn_instance)
         else:
