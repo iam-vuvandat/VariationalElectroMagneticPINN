@@ -28,14 +28,26 @@ class VariationalPINNArchitecture(nn.Module):
             f_mode = str(getattr(self.network_config, 'fourier_mode', 'tensor_product')).lower()
             if f_mode == 'tensor_product':
                 harmonics = int(getattr(self.network_config, 'fourier_harmonics', 3))
-                actual_input_dim = (2 * harmonics + 1) ** 2
+                base_input_dim = (2 * harmonics + 1) ** 2
             else:
-                actual_input_dim = self.network_config.fourier_mapping_size * 2
+                base_input_dim = self.network_config.fourier_mapping_size * 2
                 B_mat = torch.randn((self.network_config.fourier_mapping_size, self.input_dim)) * self.network_config.fourier_sigma
                 self.register_buffer('B_matrix', B_mat)
         else:
-            actual_input_dim = self.input_dim
+            base_input_dim = self.input_dim
 
+        num_mat_domains = sum(
+            1 for d in sim_domain.domains_list
+            if getattr(d, 'domain_name', '') != 'background'
+        )
+        if getattr(self.network_config, 'use_sdf_features', False) and num_mat_domains > 0:
+            sdf_mode = str(getattr(self.network_config, 'sdf_feature_mode', 'both')).lower()
+            per_dom_dim = 2 if sdf_mode == 'both' else 1
+            sdf_input_dim = num_mat_domains * per_dom_dim
+        else:
+            sdf_input_dim = 0
+
+        actual_input_dim = base_input_dim + sdf_input_dim
         self.network = self._build_single_network(actual_input_dim, self.network_config)
         self._initialize_weights()
 

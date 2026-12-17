@@ -11,7 +11,12 @@ def train_lbfgs(training_manager_instance, domains_data, max_iter=300, lr=1.0):
         for p in model.nu_networks.parameters():
             p.requires_grad_(False)
 
-    main_params = list(model.networks.parameters()) if hasattr(model, "networks") else list(model.parameters())
+    if hasattr(model, "networks"):
+        main_params = list(model.networks.parameters())
+    elif hasattr(model, "network"):
+        main_params = list(model.network.parameters())
+    else:
+        main_params = list(model.parameters())
 
     optimizer_lbfgs = optim.LBFGS(
         main_params,
@@ -35,8 +40,7 @@ def train_lbfgs(training_manager_instance, domains_data, max_iter=300, lr=1.0):
             bd = training_manager_instance.get_loss_breakdown()
             print(
                 f"L-BFGS eval {step_counter[0]:04d} | total = {bd['total']:+.4e} | "
-                f"energy = {bd['variational_energy']:+.4e} | if_Az = {bd['interface_Az']:.2e} | "
-                f"boundary = {bd['boundary_loss']:.2e}"
+                f"energy = {bd['variational_energy']:+.4e} | boundary = {bd['boundary_loss']:.2e}"
             )
         return loss
 
@@ -45,7 +49,6 @@ def train_lbfgs(training_manager_instance, domains_data, max_iter=300, lr=1.0):
     bd = training_manager_instance.get_loss_breakdown()
     print(
         f"L-BFGS refinement finished ({step_counter[0]} evaluations, {elapsed:.2f} s) | "
-        f"final energy = {bd['variational_energy']:+.4e} | if_Az = {bd['interface_Az']:.2e} | "
-        f"boundary = {bd['boundary_loss']:.2e}."
+        f"final energy = {bd['variational_energy']:+.4e} | boundary = {bd['boundary_loss']:.2e}."
     )
     return domains_data

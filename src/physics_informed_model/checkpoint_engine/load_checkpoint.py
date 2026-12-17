@@ -29,7 +29,7 @@ def resolve_checkpoint_filepath(filepath=None):
     default_dir = root_dir / "checkpoints"
 
     if filepath is None:
-        return default_dir / "variational_xpinn_checkpoint.pkl"
+        return default_dir / "variational_c0_sdf_checkpoint.pkl"
 
     path_obj = Path(filepath)
 

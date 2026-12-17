@@ -55,6 +55,29 @@ def _compute_tensor_product_fourier_encoding(sim_domain, xy_normalized, harmonic
     return outer_prod.reshape(xy_normalized.shape[0], -1)
 
 
+def _compute_sdf_features(sim_domain, xy, sdf_mode="both"):
+    mat_domains = [
+        d for d in sim_domain.domains_list
+        if getattr(d, 'domain_name', '') != 'background'
+    ]
+    if not mat_domains:
+        return None
+
+    l0 = max(sim_domain.L0, 1e-12)
+    mode = str(sdf_mode).lower()
+    feats = []
+    for dom in mat_domains:
+        sdf_norm = dom.compute_signed_distance_field(xy).view(-1, 1) / l0
+        if mode == "abs":
+            feats.append(torch.abs(sdf_norm))
+        elif mode == "signed":
+            feats.append(sdf_norm)
+        else:
+            feats.append(sdf_norm)
+            feats.append(torch.abs(sdf_norm))
+    return torch.cat(feats, dim=-1)
+
+
 def forward(self, xy):
     sim_domain = self.electro_magnetic_pinn.simulation_domain_engine_instance
     xy_normalized = xy / sim_domain.L0
@@ -74,6 +97,12 @@ def forward(self, xy):
                 x_input = xy_normalized
     else:
         x_input = xy_normalized
+
+    if getattr(config, 'use_sdf_features', False):
+        sdf_mode = getattr(config, 'sdf_feature_mode', 'both')
+        sdf_feats = _compute_sdf_features(sim_domain, xy, sdf_mode=sdf_mode)
+        if sdf_feats is not None:
+            x_input = torch.cat([x_input, sdf_feats], dim=-1)
 
     raw_output = self.network(x_input)
     return _compute_hard_dirichlet_ansatz(sim_domain, xy, raw_output)

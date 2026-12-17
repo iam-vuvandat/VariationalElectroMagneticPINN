@@ -211,6 +211,11 @@ class CollocationSampler:
         if simulation_domain_object is None:
             simulation_domain_object = self.electro_magnetic_pinn.simulation_domain_engine_instance
 
+        need_interfaces = (
+            self.electro_magnetic_pinn is not None
+            and getattr(self.electro_magnetic_pinn, "interface_loss_instance", None) is not None
+        )
+
         domains_data = {
             "domains": {},
             "shared_interfaces": {},
@@ -225,14 +230,17 @@ class CollocationSampler:
             base_surface = int(getattr(domain.training_config, "number_of_surface_points", 0))
 
             actual_interior = int(round(base_interior * mult)) if base_interior > 0 else 0
-            actual_surface = int(round(base_surface * mult)) if base_surface > 0 else 0
+            actual_surface = int(round(base_surface * mult)) if (need_interfaces and base_surface > 0) else 0
 
             if getattr(domain, "domain_name", "") == "background":
                 interior_pts = self.sample_background_interior_points(simulation_domain_object, actual_interior)
                 outer_pts = torch.empty((0, 2), dtype=torch.float32, device=self.device)
             else:
                 interior_pts = self.sample_domain_interior_points(domain, bb, actual_interior)
-                outer_pts = self.sample_domain_outer_surface_points(domain, actual_surface, jitter=True)
+                if need_interfaces and actual_surface > 0:
+                    outer_pts = self.sample_domain_outer_surface_points(domain, actual_surface, jitter=True)
+                else:
+                    outer_pts = torch.empty((0, 2), dtype=torch.float32, device=self.device)
 
             key = "background" if getattr(domain, "domain_name", "") == "background" else f"domain_{domain.domain_id}"
             outer_view = outer_pts.detach().clone().requires_grad_(True)
@@ -243,28 +251,29 @@ class CollocationSampler:
                 "surface_points": outer_view,
             }
 
-        for i in range(len(mat_domains)):
-            for j in range(i + 1, len(mat_domains)):
-                dom_a, dom_b = mat_domains[i], mat_domains[j]
-                surf_a = int(getattr(dom_a.training_config, "number_of_surface_points", 0))
-                surf_b = int(getattr(dom_b.training_config, "number_of_surface_points", 0))
-                avg_surf_pts = int(round(0.5 * (surf_a + surf_b)))
-                mult = 0.5 * (
-                    float(getattr(dom_a.training_config, "sampling_density_multiplier", 1.0))
-                    + float(getattr(dom_b.training_config, "sampling_density_multiplier", 1.0))
-                )
-                actual_pts = int(round(avg_surf_pts * mult))
+        if need_interfaces:
+            for i in range(len(mat_domains)):
+                for j in range(i + 1, len(mat_domains)):
+                    dom_a, dom_b = mat_domains[i], mat_domains[j]
+                    surf_a = int(getattr(dom_a.training_config, "number_of_surface_points", 0))
+                    surf_b = int(getattr(dom_b.training_config, "number_of_surface_points", 0))
+                    avg_surf_pts = int(round(0.5 * (surf_a + surf_b)))
+                    mult = 0.5 * (
+                        float(getattr(dom_a.training_config, "sampling_density_multiplier", 1.0))
+                        + float(getattr(dom_b.training_config, "sampling_density_multiplier", 1.0))
+                    )
+                    actual_pts = int(round(avg_surf_pts * mult))
 
-                shared_pts = self.sample_shared_interface_points(dom_a, dom_b, actual_pts, jitter=True)
-                if shared_pts.shape[0] > 0:
-                    pair_key = f"domain_{dom_a.domain_id}_vs_domain_{dom_b.domain_id}"
-                    domains_data["shared_interfaces"][pair_key] = {
-                        "domain_a": dom_a,
-                        "domain_b": dom_b,
-                        "key_a": f"domain_{dom_a.domain_id}",
-                        "key_b": f"domain_{dom_b.domain_id}",
-                        "interface_points": shared_pts.detach().clone().requires_grad_(True),
-                    }
+                    shared_pts = self.sample_shared_interface_points(dom_a, dom_b, actual_pts, jitter=True)
+                    if shared_pts.shape[0] > 0:
+                        pair_key = f"domain_{dom_a.domain_id}_vs_domain_{dom_b.domain_id}"
+                        domains_data["shared_interfaces"][pair_key] = {
+                            "domain_a": dom_a,
+                            "domain_b": dom_b,
+                            "key_a": f"domain_{dom_a.domain_id}",
+                            "key_b": f"domain_{dom_b.domain_id}",
+                            "interface_points": shared_pts.detach().clone().requires_grad_(True),
+                        }
 
         return domains_data
 

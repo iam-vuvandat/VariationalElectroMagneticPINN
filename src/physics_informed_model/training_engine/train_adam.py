@@ -20,6 +20,13 @@ def train_adam(
         for p in model.nu_networks.parameters():
             p.requires_grad_(False)
 
+    if hasattr(model, "networks"):
+        main_params = list(model.networks.parameters())
+    elif hasattr(model, "network"):
+        main_params = list(model.network.parameters())
+    else:
+        main_params = list(model.parameters())
+
     pinn = training_manager_instance.electro_magnetic_pinn
     t_cfg = getattr(pinn, "training_config", None)
     if_eval = getattr(pinn, "interface_loss_instance", None)
@@ -72,7 +79,7 @@ def train_adam(
 
         loss.backward()
         if max_clip_norm > 0.0:
-            torch.nn.utils.clip_grad_norm_(model.networks.parameters(), max_norm=max_clip_norm)
+            torch.nn.utils.clip_grad_norm_(main_params, max_norm=max_clip_norm)
 
         training_manager_instance.optimizer_adam.step()
         scheduler.step()
@@ -104,11 +111,18 @@ def train_adam(
 
         if is_log:
             cur_lr = training_manager_instance.optimizer_adam.param_groups[0]["lr"]
-            print(
-                f"Adam epoch {epoch + 1:05d} | lr = {cur_lr:.2e} | total = {bd['total']:+.4e} | "
-                f"energy = {bd['variational_energy']:+.4e} | alm = {bd['interface_alm']:+.3e} | "
-                f"if_Az = {bd['interface_Az']:.2e} | bc = {bd['boundary_loss']:.2e} | time = {elapsed_ms:.2f} ms"
-            )
+            if if_eval is not None:
+                print(
+                    f"Adam epoch {epoch + 1:05d} | lr = {cur_lr:.2e} | total = {bd['total']:+.4e} | "
+                    f"energy = {bd['variational_energy']:+.4e} | alm = {bd['interface_alm']:+.3e} | "
+                    f"if_Az = {bd['interface_Az']:.2e} | bc = {bd['boundary_loss']:.2e} | time = {elapsed_ms:.2f} ms"
+                )
+            else:
+                print(
+                    f"Adam epoch {epoch + 1:05d} | lr = {cur_lr:.2e} | total = {bd['total']:+.4e} | "
+                    f"energy = {bd['variational_energy']:+.4e} | coenergy = {bd['coenergy']:+.4e} | "
+                    f"work = {bd['source_work']:+.4e} | bc = {bd['boundary_loss']:.2e} | time = {elapsed_ms:.2f} ms"
+                )
 
         if is_vis:
             training_manager_instance.visualizer.save_frame(

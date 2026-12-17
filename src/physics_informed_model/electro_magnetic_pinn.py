@@ -22,26 +22,28 @@ class ElectroMagneticPINN:
             architecture_type="modresnet",
             hidden_layers=5,
             hidden_neurons=128,
-            activation_function=nn.SiLU(),
+            activation_function=nn.Tanh(),
             fourier_features=True,
-            fourier_mode="tensor_product",
+            fourier_mode="gaussian",
             fourier_harmonics=3,
-            fourier_sigma=1.0,
-            fourier_mapping_size=128
+            fourier_sigma=1.2,
+            fourier_mapping_size=128,
+            use_sdf_features=True,
+            sdf_feature_mode="both"
         )
 
         self.sampler_config = SimpleNamespace(
-            dynamic_resampling=True,
+            dynamic_resampling=False,
             resample_interval=200
         )
 
         self.training_config = SimpleNamespace(
             adam_learning_rate=1e-3,
-            adam_eta_min=1e-6,
-            lr_scheduler_type="cosine",
-            number_of_adam_epochs=3000,
+            adam_eta_min=1e-5,
+            lr_scheduler_type="exponential",
+            number_of_adam_epochs=20000,
             enable_lbfgs_refinement=True,
-            lbfgs_max_iter=300,
+            lbfgs_max_iter=500,
             lbfgs_lr=1.0,
             energy_convergence_tol=1e-7,
             energy_patience=500,
@@ -50,18 +52,18 @@ class ElectroMagneticPINN:
             adam_log_interval=100,
             enable_linear_warmup_stage=True,
             enable_nonlinear_adaptation_stage=True,
-            linear_warmup_epochs_ratio=0.3,
-            fpi_outer_iterations=10,
+            linear_warmup_epochs_ratio=0.5,
+            fpi_outer_iterations=15,
             fpi_initial_alpha_damping=1.0,
-            fpi_alpha_damping=0.3,
-            fpi_tolerance=1e-5,
-            fpi_net_fit_tolerance=1e-2,
+            fpi_alpha_damping=0.25,
+            fpi_tolerance=1e-6,
+            fpi_net_fit_tolerance=5e-3,
             fpi_convergence_metric="mu_r",
             enable_fpi_l2_evaluation=True,
-            fpi_eval_points_per_domain=2000,
-            pretrain_nu_epochs=300,
+            fpi_eval_points_per_domain=4000,
+            pretrain_nu_epochs=500,
             pretrain_nu_lr=1e-2,
-            fit_nu_epochs=250,
+            fit_nu_epochs=400,
             fit_nu_lr=3e-3,
             fpi_lr_begin=3e-4,
             fpi_lr_finish=1e-5
@@ -69,9 +71,9 @@ class ElectroMagneticPINN:
 
         self.visualization_config = SimpleNamespace(
             active=False,
-            update_interval=200,
+            update_interval=500,
             output_directory="animation_frames",
-            resolution=80,
+            resolution=120,
             generate_gif_animation=True,
             gif_filename="training_process.gif",
             generate_mp4_video=True,
@@ -118,6 +120,7 @@ class ElectroMagneticPINN:
         self.pinn_architecture_instance = None
         self.training_manager_instance = None
         self.variational_energy_loss_instance = None
+        self.interface_loss_instance = None
         self.collocation_sampler_instance = None
         self.visualizer_instance = None
         self.fpi_tracker_instance = None

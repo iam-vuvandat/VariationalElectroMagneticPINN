@@ -14,7 +14,7 @@ def resolve_checkpoint_filepath(filepath=None):
     default_dir = root_dir / "checkpoints"
 
     if filepath is None:
-        return default_dir / "variational_xpinn_checkpoint.pkl"
+        return default_dir / "variational_c0_sdf_checkpoint.pkl"
 
     path_obj = Path(filepath)
 
@@ -72,8 +72,8 @@ def save_checkpoint(pinn_instance, filepath=None):
     boundary_obj = getattr(sim, "boundary", None) if sim else None
 
     checkpoint_data = {
-        "checkpoint_format_version": 6,
-        "formulation": "variational_xpinn_alm_fpi",
+        "checkpoint_format_version": 7,
+        "formulation": "variational_c0_sdf_fpi",
         "model_state_dict": arch.state_dict() if arch else None,
         "optimizer_adam_state_dict": (
             tm.optimizer_adam.state_dict() if tm and tm.optimizer_adam else None

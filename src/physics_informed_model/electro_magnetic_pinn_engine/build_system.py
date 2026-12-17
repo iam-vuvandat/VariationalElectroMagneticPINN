@@ -1,8 +1,7 @@
 import torch
-from architectures.xpinn_architecture import VariationalXPINNArchitecture
+from architectures.variational_pinn_architecture import VariationalPINNArchitecture
 from training_engine.training_manager import TrainingManager
 from physics_domain.physical_equations.variational_energy_loss import VariationalEnergyLoss
-from physics_domain.physical_equations.interface_loss import ALMInterfaceLoss
 from physics_domain.collocation_sampler import CollocationSampler
 from training_visualizer.training_visualizer import TrainingVisualizer
 
@@ -53,24 +52,19 @@ def _build_system(pinn_instance):
     sim_domain.validate_non_overlapping_domains()
     pinn_instance.computation_device = torch.device("cuda")
     _move_domain_geometry_to_device(sim_domain, pinn_instance.computation_device)
-    print(f"Weak-form XPINN system initialized on GPU: {torch.cuda.get_device_name(0)}.")
+    print(f"Weak-form C0 PINN (SDF-enhanced) system initialized on GPU: {torch.cuda.get_device_name(0)}.")
 
     pinn_instance.collocation_sampler_instance = CollocationSampler(
         electro_magnetic_pinn=pinn_instance,
         device=pinn_instance.computation_device,
     )
 
-    pinn_instance.pinn_architecture_instance = VariationalXPINNArchitecture(
+    pinn_instance.pinn_architecture_instance = VariationalPINNArchitecture(
         electro_magnetic_pinn=pinn_instance
     ).to(pinn_instance.computation_device)
 
     pinn_instance.variational_energy_loss_instance = VariationalEnergyLoss(electro_magnetic_pinn=pinn_instance)
-    t_cfg = getattr(pinn_instance, "training_config", None)
-    alm_rho = float(getattr(t_cfg, "alm_rho", 10.0))
-    pinn_instance.interface_loss_instance = ALMInterfaceLoss(
-        electro_magnetic_pinn=pinn_instance,
-        rho=alm_rho,
-    )
+    pinn_instance.interface_loss_instance = None
 
     pinn_instance.visualizer_instance = None
     if pinn_instance.visualization_config.active:

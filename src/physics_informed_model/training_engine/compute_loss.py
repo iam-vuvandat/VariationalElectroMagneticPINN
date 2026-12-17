@@ -20,6 +20,7 @@ def materialize_loss_breakdown(training_manager_instance):
     breakdown = {
         "variational_energy": vals[0],
         "coenergy": vals[1],
+        "magnetic_coenergy": vals[1],
         "source_work": vals[2],
         "interface_alm": vals[3],
         "interface_Az": vals[4],
@@ -47,6 +48,7 @@ def compute_loss(training_manager_instance, domains_data):
     sim_domain = pinn.simulation_domain_engine_instance
     energy_eval = pinn.variational_energy_loss_instance
     if_eval = getattr(pinn, "interface_loss_instance", None)
+    is_multi_net = hasattr(model, "networks")
 
     domains_dict = domains_data.get("domains", domains_data)
     shared_dict = domains_data.get("shared_interfaces", {})
@@ -68,7 +70,7 @@ def compute_loss(training_manager_instance, domains_data):
                 pts = pts.detach().clone().requires_grad_(True)
                 data["interior_points"] = pts
 
-            az_star = model.forward_network(net_key, pts)
+            az_star = model.forward_network(net_key, pts) if is_multi_net else model(pts)
 
             cached_phys = data.get("_cached_interior_phys")
             if cached_phys is None:
@@ -89,7 +91,7 @@ def compute_loss(training_manager_instance, domains_data):
             total_coenergy = total_coenergy + (w_energy * dom_coenergy).detach()
             total_source_work = total_source_work + (w_energy * dom_source).detach()
 
-        if if_eval is not None and net_key != "background":
+        if is_multi_net and if_eval is not None and net_key != "background":
             outer_pts = data.get("outer_surface_points", data.get("surface_points"))
             if outer_pts is not None and outer_pts.shape[0] > 0:
                 if outer_pts.device != device:
@@ -100,7 +102,7 @@ def compute_loss(training_manager_instance, domains_data):
                 total_alm = total_alm + alm_l
                 total_if_az = total_if_az + mse_az.detach()
 
-    if if_eval is not None:
+    if is_multi_net and if_eval is not None:
         for pair_key, pair_data in shared_dict.items():
             pts = pair_data.get("interface_points")
             if pts is not None and pts.shape[0] > 0:
@@ -119,7 +121,7 @@ def compute_loss(training_manager_instance, domains_data):
     if not hard_bc and boundary_obj is not None and bc_pts is not None and bc_pts.shape[0] > 0:
         bc_pts_dev = bc_pts.to(device)
         pot_val_star = float(getattr(boundary_obj.physics_config, "potential_value", 0.0)) / max(sim_domain.A0, 1e-12)
-        az_bc = model.forward_network("background", bc_pts_dev)
+        az_bc = model.forward_network("background", bc_pts_dev) if is_multi_net else model(bc_pts_dev)
         w_bc = float(getattr(boundary_obj.training_config, "boundary_loss_weight", 1.0))
         total_bc = w_bc * torch.mean((az_bc - pot_val_star) ** 2)
 

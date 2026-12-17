@@ -3,7 +3,7 @@ import torch
 import numpy as np
 import matplotlib.pyplot as plt
 import matplotlib.colors as mcolors
-from matplotlib.colors import LogNorm, Normalize
+from matplotlib.colors import Normalize
 from simulation_domain_engine.global_physical_properties_evaluation import VACUUM_RELUCTIVITY
 from training_engine.resolve_domain_net_key import resolve_domain_net_key
 
@@ -53,6 +53,7 @@ def save_frame(visualizer_instance, epoch, loss_value, domains_data, loss_breakd
     model.eval()
     device = next(model.parameters()).device
     eval_points = visualizer_instance.eval_points_tensor.to(device)
+    is_multi_net = hasattr(model, "networks")
 
     with torch.no_grad():
         phys_props = sim_domain.evaluate_global_physical_properties(eval_points)
@@ -64,6 +65,16 @@ def save_frame(visualizer_instance, epoch, loss_value, domains_data, loss_breakd
     nu_phys_all = torch.full((eval_points.shape[0], 1), VACUUM_RELUCTIVITY, device=device)
     energy_density_all = torch.zeros((eval_points.shape[0], 1), device=device)
 
+    if not is_multi_net:
+        pts_all_req = eval_points.detach().clone().requires_grad_(True)
+        az_all_star = model(pts_all_req)
+        grad_all = torch.autograd.grad(
+            outputs=az_all_star, inputs=pts_all_req,
+            grad_outputs=torch.ones_like(az_all_star), create_graph=False
+        )[0]
+        az_all_star = az_all_star.detach()
+        grad_all = grad_all.detach()
+
     for domain in sim_domain.domains_list:
         d_id = domain.domain_id
         net_key = resolve_domain_net_key(domain, model)
@@ -71,12 +82,17 @@ def save_frame(visualizer_instance, epoch, loss_value, domains_data, loss_breakd
         if not mask_flat.any():
             continue
 
-        sub_pts = eval_points[mask_flat].detach().clone().requires_grad_(True)
-        sub_Az_star = model.forward_network(net_key, sub_pts)
-        sub_grad = torch.autograd.grad(
-            outputs=sub_Az_star, inputs=sub_pts,
-            grad_outputs=torch.ones_like(sub_Az_star), create_graph=False
-        )[0]
+        if is_multi_net:
+            sub_pts = eval_points[mask_flat].detach().clone().requires_grad_(True)
+            sub_Az_star = model.forward_network(net_key, sub_pts)
+            sub_grad = torch.autograd.grad(
+                outputs=sub_Az_star, inputs=sub_pts,
+                grad_outputs=torch.ones_like(sub_Az_star), create_graph=False
+            )[0]
+        else:
+            sub_pts = eval_points[mask_flat].detach()
+            sub_Az_star = az_all_star[mask_flat]
+            sub_grad = grad_all[mask_flat]
 
         with torch.no_grad():
             Az_sub_phys = sub_Az_star * sim_domain.A0
@@ -195,7 +211,8 @@ def save_frame(visualizer_instance, epoch, loss_value, domains_data, loss_breakd
     axs[1, 2].set_title("|B| map")
     axs[1, 2].set_aspect("equal")
 
-    fig.suptitle(f"Weak-Form XPINN (ALM + FPI): Step {epoch}", fontsize=15)
+    title_mode = "Weak-Form XPINN (ALM + FPI)" if is_multi_net else "Weak-Form C0 PINN (SDF + FPI)"
+    fig.suptitle(f"{title_mode}: Step {epoch}", fontsize=15)
     plt.tight_layout(rect=[0, 0, 1, 0.95])
 
     frame_name = os.path.join(visualizer_instance.output_directory, f"frame_{len(visualizer_instance.frame_paths) + 1:05d}.png")
