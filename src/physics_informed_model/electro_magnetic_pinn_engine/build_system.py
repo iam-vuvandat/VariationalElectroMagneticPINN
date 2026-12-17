@@ -1,7 +1,8 @@
 import torch
-from architectures.variational_pinn_architecture import VariationalPINNArchitecture
+from architectures.xpinn_architecture import VariationalXPINNArchitecture
 from training_engine.training_manager import TrainingManager
 from physics_domain.physical_equations.variational_energy_loss import VariationalEnergyLoss
+from physics_domain.physical_equations.interface_loss import ALMInterfaceLoss
 from physics_domain.collocation_sampler import CollocationSampler
 from training_visualizer.training_visualizer import TrainingVisualizer
 
@@ -27,20 +28,6 @@ def _move_domain_geometry_to_device(sim_domain, device):
             domain.precomputed_unit_tangents = domain.precomputed_unit_tangents.to(device)
         if getattr(domain, "precomputed_unit_normals", None) is not None:
             domain.precomputed_unit_normals = domain.precomputed_unit_normals.to(device)
-        if getattr(domain, "bh_b_tensor", None) is not None:
-            domain.bh_b_tensor = domain.bh_b_tensor.to(device)
-        if getattr(domain, "bh_h_tensor", None) is not None:
-            domain.bh_h_tensor = domain.bh_h_tensor.to(device)
-        if getattr(domain, "bh_w_tensor", None) is not None:
-            domain.bh_w_tensor = domain.bh_w_tensor.to(device)
-        if getattr(domain, "bh_c0_tensor", None) is not None:
-            domain.bh_c0_tensor = domain.bh_c0_tensor.to(device)
-        if getattr(domain, "bh_c1_tensor", None) is not None:
-            domain.bh_c1_tensor = domain.bh_c1_tensor.to(device)
-        if getattr(domain, "bh_c2_tensor", None) is not None:
-            domain.bh_c2_tensor = domain.bh_c2_tensor.to(device)
-        if getattr(domain, "bh_c3_tensor", None) is not None:
-            domain.bh_c3_tensor = domain.bh_c3_tensor.to(device)
 
 
 def _build_system(pinn_instance):
@@ -57,28 +44,33 @@ def _build_system(pinn_instance):
                 bg_dom = sim_domain.background_domain
                 sim_domain.build_background_domain(
                     domain_name=getattr(bg_dom, "domain_name", "background"),
-                    training_config=bg_dom.training_config
+                    training_config=bg_dom.training_config,
+                    network_config=bg_dom.network_config,
                 )
         else:
             sim_domain.apply_auto_scale()
 
-    for domain in sim_domain.domains_list:
-        domain._compute_current_density()
     sim_domain.validate_non_overlapping_domains()
     pinn_instance.computation_device = torch.device("cuda")
     _move_domain_geometry_to_device(sim_domain, pinn_instance.computation_device)
-    print(f"Variational C0 physics system initialized on GPU: {torch.cuda.get_device_name(0)}.")
+    print(f"Weak-form XPINN system initialized on GPU: {torch.cuda.get_device_name(0)}.")
 
     pinn_instance.collocation_sampler_instance = CollocationSampler(
         electro_magnetic_pinn=pinn_instance,
-        device=pinn_instance.computation_device
+        device=pinn_instance.computation_device,
     )
 
-    pinn_instance.pinn_architecture_instance = VariationalPINNArchitecture(
+    pinn_instance.pinn_architecture_instance = VariationalXPINNArchitecture(
         electro_magnetic_pinn=pinn_instance
     ).to(pinn_instance.computation_device)
 
     pinn_instance.variational_energy_loss_instance = VariationalEnergyLoss(electro_magnetic_pinn=pinn_instance)
+    t_cfg = getattr(pinn_instance, "training_config", None)
+    alm_rho = float(getattr(t_cfg, "alm_rho", 10.0))
+    pinn_instance.interface_loss_instance = ALMInterfaceLoss(
+        electro_magnetic_pinn=pinn_instance,
+        rho=alm_rho,
+    )
 
     pinn_instance.visualizer_instance = None
     if pinn_instance.visualization_config.active:

@@ -1,25 +1,30 @@
 import torch
+from training_engine.resolve_domain_net_key import resolve_domain_net_key
 
 
 def materialize_loss_breakdown(training_manager_instance):
-    tensors = getattr(training_manager_instance, 'last_loss_tensors', None)
+    tensors = getattr(training_manager_instance, "last_loss_tensors", None)
     if not tensors:
-        return getattr(training_manager_instance, 'last_loss_breakdown', {})
+        return getattr(training_manager_instance, "last_loss_breakdown", {})
 
     vals = torch.stack([
         tensors["variational_energy"],
-        tensors["magnetic_coenergy"],
+        tensors["coenergy"],
         tensors["source_work"],
+        tensors["interface_alm"],
+        tensors["interface_Az"],
         tensors["boundary_loss"],
-        tensors["total"]
+        tensors["total"],
     ]).tolist()
 
     breakdown = {
         "variational_energy": vals[0],
-        "magnetic_coenergy": vals[1],
+        "coenergy": vals[1],
         "source_work": vals[2],
-        "boundary_loss": vals[3],
-        "total": vals[4]
+        "interface_alm": vals[3],
+        "interface_Az": vals[4],
+        "boundary_loss": vals[5],
+        "total": vals[6],
     }
     training_manager_instance.last_loss_breakdown = breakdown
     return breakdown
@@ -31,18 +36,28 @@ def compute_loss(training_manager_instance, domains_data):
     dummy_param = next(model.parameters())
     zero_tensor = (dummy_param * 0.0).sum()
 
-    total_energy_tensor = zero_tensor
-    total_coenergy_det = zero_tensor.detach()
-    total_source_work_det = zero_tensor.detach()
-    total_bc_tensor = zero_tensor
+    total_energy = zero_tensor
+    total_coenergy = zero_tensor.detach()
+    total_source_work = zero_tensor.detach()
+    total_alm = zero_tensor
+    total_if_az = zero_tensor.detach()
+    total_bc = zero_tensor
 
-    domains_dict = domains_data.get("domains", domains_data)
     pinn = training_manager_instance.electro_magnetic_pinn
     sim_domain = pinn.simulation_domain_engine_instance
-    energy_eval = training_manager_instance.energy_evaluator
+    energy_eval = pinn.variational_energy_loss_instance
+    if_eval = getattr(pinn, "interface_loss_instance", None)
+
+    domains_dict = domains_data.get("domains", domains_data)
+    shared_dict = domains_data.get("shared_interfaces", {})
 
     for key, data in domains_dict.items():
         domain = data["domain_object"]
+        net_key = data.get("_cached_net_key")
+        if net_key is None:
+            net_key = resolve_domain_net_key(domain, model)
+            data["_cached_net_key"] = net_key
+
         pts = data["interior_points"]
         if pts.device != device:
             pts = pts.to(device)
@@ -53,7 +68,7 @@ def compute_loss(training_manager_instance, domains_data):
                 pts = pts.detach().clone().requires_grad_(True)
                 data["interior_points"] = pts
 
-            A_z_star = model(pts)
+            az_star = model.forward_network(net_key, pts)
 
             cached_phys = data.get("_cached_interior_phys")
             if cached_phys is None:
@@ -66,35 +81,57 @@ def compute_loss(training_manager_instance, domains_data):
             else:
                 hx, hy, jz = cached_phys
 
-            dom_energy, dom_coenergy, dom_source_work = energy_eval.compute_domain_energy_functional(
-                xy=pts, A_z_star=A_z_star, domain=domain, J_z=jz, H_cx=hx, H_cy=hy
+            dom_energy, dom_coenergy, dom_source = energy_eval.compute_domain_energy_functional(
+                xy=pts, A_z_star=az_star, domain=domain, J_z=jz, H_cx=hx, H_cy=hy
             )
+            w_energy = float(getattr(domain.training_config, "energy_weight", 1.0))
+            total_energy = total_energy + w_energy * dom_energy
+            total_coenergy = total_coenergy + (w_energy * dom_coenergy).detach()
+            total_source_work = total_source_work + (w_energy * dom_source).detach()
 
-            w_energy = float(getattr(domain.training_config, 'energy_weight', 1.0))
-            total_energy_tensor = total_energy_tensor + (w_energy * dom_energy)
-            total_coenergy_det = total_coenergy_det + dom_coenergy.detach()
-            total_source_work_det = total_source_work_det + dom_source_work.detach()
+        if if_eval is not None and net_key != "background":
+            outer_pts = data.get("outer_surface_points", data.get("surface_points"))
+            if outer_pts is not None and outer_pts.shape[0] > 0:
+                if outer_pts.device != device:
+                    outer_pts = outer_pts.to(device)
+                    data["outer_surface_points"] = outer_pts
+                pair_key = f"{net_key}_vs_background"
+                alm_l, mse_az = if_eval.compute_alm_pair_loss(pair_key, net_key, "background", outer_pts)
+                total_alm = total_alm + alm_l
+                total_if_az = total_if_az + mse_az.detach()
 
-    boundary_obj = getattr(sim_domain, 'boundary', None)
+    if if_eval is not None:
+        for pair_key, pair_data in shared_dict.items():
+            pts = pair_data.get("interface_points")
+            if pts is not None and pts.shape[0] > 0:
+                if pts.device != device:
+                    pts = pts.to(device)
+                    pair_data["interface_points"] = pts
+                alm_l, mse_az = if_eval.compute_alm_pair_loss(
+                    pair_key, pair_data["key_a"], pair_data["key_b"], pts
+                )
+                total_alm = total_alm + alm_l
+                total_if_az = total_if_az + mse_az.detach()
+
+    boundary_obj = getattr(sim_domain, "boundary", None)
+    hard_bc = bool(getattr(getattr(boundary_obj, "physics_config", None), "hard_boundary_condition", True))
     bc_pts = domains_data.get("boundary_points")
-    use_hard_bc = bool(getattr(boundary_obj.physics_config, 'hard_boundary_condition', True)) if boundary_obj else False
-
-    if boundary_obj is not None and not use_hard_bc and bc_pts is not None and bc_pts.shape[0] > 0:
+    if not hard_bc and boundary_obj is not None and bc_pts is not None and bc_pts.shape[0] > 0:
         bc_pts_dev = bc_pts.to(device)
-        pot_val_star = float(getattr(boundary_obj.physics_config, 'potential_value', 0.0)) / max(sim_domain.A0, 1e-12)
-        Az_bc_pred = model(bc_pts_dev)
-        raw_bc_loss = torch.mean((Az_bc_pred - pot_val_star) ** 2)
-        w_bc = float(getattr(boundary_obj.training_config, 'boundary_loss_weight', 1.0))
-        total_bc_tensor = w_bc * raw_bc_loss
+        pot_val_star = float(getattr(boundary_obj.physics_config, "potential_value", 0.0)) / max(sim_domain.A0, 1e-12)
+        az_bc = model.forward_network("background", bc_pts_dev)
+        w_bc = float(getattr(boundary_obj.training_config, "boundary_loss_weight", 1.0))
+        total_bc = w_bc * torch.mean((az_bc - pot_val_star) ** 2)
 
-    total_loss = total_energy_tensor + total_bc_tensor
+    total_loss = total_energy + total_alm + total_bc
 
     training_manager_instance.last_loss_tensors = {
-        "variational_energy": total_energy_tensor.detach(),
-        "magnetic_coenergy": total_coenergy_det,
-        "source_work": total_source_work_det,
-        "boundary_loss": total_bc_tensor.detach(),
-        "total": total_loss.detach()
+        "variational_energy": total_energy.detach(),
+        "coenergy": total_coenergy,
+        "source_work": total_source_work,
+        "interface_alm": total_alm.detach(),
+        "interface_Az": total_if_az,
+        "boundary_loss": total_bc.detach(),
+        "total": total_loss.detach(),
     }
-
     return total_loss
